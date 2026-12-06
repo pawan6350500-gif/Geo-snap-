@@ -1,0 +1,78 @@
+<resources>
+    <string name="app_name">GeoSnap</string>
+
+    <!-- Onboarding & Permissions -->
+    <string name="onboarding_title">Live GPS Camera &amp; Snap Filters</string>
+    <string name="onboarding_subtitle">Capture every moment with live street address, GPS coordinates, date, time, and 12+ real-time creative filters.</string>
+    <string name="onboarding_cta">Enable Camera &amp; GPS</string>
+    <string name="onboarding_camera_only_note">Camera permission is required. Location permission enables live address and coordinate stamps.</string>
+    <string name="permission_denied_title">Camera Access Needed</string>
+    <string name="permission_denied_body">GeoSnap needs camera access to take photos with live location stamps and filters. Grant access in app settings if previously denied.</string>
+    <string name="open_settings">Open Settings</string>
+    <string name="try_again">Grant Permissions</string>
+
+    <!-- Feature Chips -->
+    <string name="feature_gps">Live GPS &amp; Address</string>
+    <string name="feature_datetime">Date &amp; Time Stamp</string>
+    <string name="feature_filters">12+ Snap Filters</string>
+
+    <!-- Top Controls -->
+    <string name="cd_flash_mode">Toggle flash mode</string>
+    <string name="cd_timer_mode">Toggle capture timer</string>
+    <string name="cd_aspect_ratio">Change aspect ratio</string>
+    <string name="cd_grid_toggle">Toggle composition grid</string>
+    <string name="cd_stamp_studio">Open GPS stamp studio</string>
+    <string name="cd_flip_camera">Switch front and back camera</string>
+    <string name="cd_shutter">Capture photo</string>
+    <string name="cd_open_gallery">Open GeoSnap gallery</string>
+    <string name="cd_refresh_gps">Refresh GPS location</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_share_photo">Share photo</string>
+    <string name="cd_delete_photo">Delete photo</string>
+
+    <!-- GPS Status -->
+    <string name="gps_searching">Locating GPS…</string>
+    <string name="gps_permission_needed">Tap to enable GPS</string>
+    <string name="gps_locked">GPS Locked</string>
+    <string name="gps_address_resolving">Resolving address…</string>
+
+    <!-- Filter & Frame Modes -->
+    <string name="tab_filters">Filters</string>
+    <string name="tab_frames">Snap Frames</string>
+
+    <!-- Stamp Customizer -->
+    <string name="stamp_studio_title">GPS Stamp Studio</string>
+    <string name="stamp_template_section">Stamp Style</string>
+    <string name="stamp_position_section">Overlay Position</string>
+    <string name="stamp_position_bottom">Bottom</string>
+    <string name="stamp_position_top">Top</string>
+    <string name="stamp_fields_section">Visible Details</string>
+    <string name="stamp_show_address">Street Address &amp; City</string>
+    <string name="stamp_show_coords">Latitude &amp; Longitude</string>
+    <string name="stamp_show_datetime">Live Date &amp; Time</string>
+    <string name="stamp_show_telemetry">Altitude, Compass &amp; Accuracy</string>
+    <string name="stamp_show_map_badge">Mini Radar Map Tile</string>
+    <string name="stamp_24h_clock">24-Hour Clock Format</string>
+    <string name="stamp_custom_tag_label">Custom Note / Tag (optional)</string>
+    <string name="stamp_custom_tag_placeholder">e.g. Site Inspection, Trip to Goa</string>
+    <string name="done">Done</string>
+
+    <!-- Gallery & Camera Status -->
+    <string name="gallery_title">GeoSnap Gallery</string>
+    <string name="gallery_empty_title">No GeoSnaps Yet</string>
+    <string name="gallery_empty_subtitle">Photos you capture with live GPS stamps and filters are saved directly to your phone Gallery (DCIM/GeoSnap).</string>
+    <string name="photo_saved">Saved to Gallery</string>
+    <string name="photo_save_failed">Could not save photo. Please try again.</string>
+    <string name="photo_deleted">Photo deleted</string>
+    <string name="share_chooser_title">Share GeoSnap Photo</string>
+    <string name="open_in_gallery">Open in Gallery</string>
+    <string name="cd_open_in_gallery">Open photo in device Gallery app</string>
+    <string name="camera_starting">Starting camera…</string>
+    <string name="camera_error_title">Camera Could Not Start</string>
+    <string name="camera_retry">Retry Camera</string>
+    <string name="view_photo">View</string>
+    <string name="delete_confirm_title">Delete Photo?</string>
+    <string name="delete_confirm_body">This will permanently remove this photo from your device gallery.</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+</resources>

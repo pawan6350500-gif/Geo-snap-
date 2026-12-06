@@ -1,0 +1,6 @@
+{
+  "name": "GeoSnap",
+  "description": "Live GPS location camera with real-time date, time, address stamps, compass telemetry, and Snapchat-style creative filters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
