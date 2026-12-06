@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -17,6 +20,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Accept Android SDK licenses
+        run: |
+          set +o pipefail
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -40,9 +48,20 @@ jobs:
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
-      - name: Upload GeoSnap APK
+      - name: Upload GeoSnap APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: GeoSnap-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish Direct Download Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk GeoSnap.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest GeoSnap.apk --clobber
+          else
+            gh release create latest GeoSnap.apk --title "GeoSnap APK" --notes "Direct download APK for GeoSnap"
+          fi
