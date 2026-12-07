@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -22,6 +20,7 @@ import androidx.camera.core.ImageProxy
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.model.AspectRatioMode
+import com.example.model.BeautySettings
 import com.example.model.CameraFilter
 import com.example.model.LiveDateTime
 import com.example.model.LocationData
@@ -41,6 +40,7 @@ object PhotoStamper {
         isFrontCamera: Boolean,
         aspectRatio: AspectRatioMode,
         filter: CameraFilter,
+        beautySettings: BeautySettings = BeautySettings(),
         stampConfig: StampConfig,
         location: LocationData,
         dateTime: LiveDateTime,
@@ -59,6 +59,7 @@ object PhotoStamper {
             recycleSource = true,
             aspectRatio = aspectRatio,
             filter = filter,
+            beautySettings = beautySettings,
             stampConfig = stampConfig,
             location = location,
             dateTime = dateTime,
@@ -71,6 +72,7 @@ object PhotoStamper {
         recycleSource: Boolean = false,
         aspectRatio: AspectRatioMode,
         filter: CameraFilter,
+        beautySettings: BeautySettings = BeautySettings(),
         stampConfig: StampConfig,
         location: LocationData,
         dateTime: LiveDateTime,
@@ -85,48 +87,24 @@ object PhotoStamper {
             bounded.recycle()
         }
 
-        val result = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
+        // 1. Detect face contours on captured photo so face sculpting, porcelain whitening, lip tint
+        //    and Snapchat AR lenses align with sub-pixel accuracy in the saved Gallery image
+        val detectedFace = FaceLandmarkTracker.detectFaceOnBitmap(cropped)
 
-        // 1. Apply ColorMatrix Filter
-        val filterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if (filter != CameraFilter.NORMAL) {
-            filterPaint.colorFilter = ColorMatrixColorFilter(ColorMatrix(filter.colorMatrix))
-        }
-        canvas.drawBitmap(cropped, 0f, 0f, filterPaint)
+        // 2. Apply matching Snapchat-grade Face Cut Sculpt + Porcelain Skin + Makeup + AR Lenses
+        val result = PhotoBeautyProcessor.applyBeautyAndFilter(
+            source = cropped,
+            filter = filter,
+            beauty = beautySettings,
+            detectedFace = detectedFace,
+        )
         if (cropped !== sourceBitmap || recycleSource) {
             if (!cropped.isRecycled) cropped.recycle()
         }
 
+        val canvas = Canvas(result)
         val w = result.width.toFloat()
         val h = result.height.toFloat()
-
-        // 2. Subtle atmospheric tint + cinematic radial vignette
-        if (filter.previewOverlayArgb != 0L) {
-            val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = filter.previewOverlayArgb.toInt()
-                alpha = ((color ushr 24) * 0.55f).roundToInt().coerceIn(0, 75)
-            }
-            canvas.drawRect(0f, 0f, w, h, tintPaint)
-        }
-        if (filter.vignetteStrength > 0.01f) {
-            val vigRadius = min(w, h) * 0.85f
-            val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    w / 2f,
-                    h / 2f,
-                    vigRadius,
-                    intArrayOf(
-                        Color.TRANSPARENT,
-                        Color.TRANSPARENT,
-                        Color.argb((filter.vignetteStrength * 190).roundToInt().coerceIn(0, 210), 0, 0, 0),
-                    ),
-                    floatArrayOf(0f, 0.58f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            canvas.drawRect(0f, 0f, w, h, vignettePaint)
-        }
 
         val displayTypeface = ResourcesCompat.getFont(context, R.font.space_grotesk) ?: Typeface.DEFAULT_BOLD
         val bodyTypeface = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) ?: Typeface.SANS_SERIF

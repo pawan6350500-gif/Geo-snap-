@@ -3,16 +3,23 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaActionSound
+import android.os.Handler
+import android.os.Looper
+import android.util.Size
 import android.view.Surface
 import android.view.ViewGroup
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -50,6 +57,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FaceRetouchingNatural
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
@@ -111,9 +119,13 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.camera.BeautyGlSurfaceProcessor
+import com.example.camera.FaceLandmarkTracker
+import com.example.camera.LiveFaceArOverlay
 import com.example.model.AspectRatioMode
 import com.example.model.CameraFilter
 import com.example.model.FlashModeOption
+import com.example.model.NormalizedFaceData
 import com.example.model.TimerOption
 import com.example.ui.components.FilterAndFrameCarousel
 import com.example.ui.components.LiveSnapFrameOverlay
@@ -148,6 +160,7 @@ fun CameraScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val captureExecutor = remember { Executors.newSingleThreadExecutor() }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val shutterSound = remember {
         runCatching {
             MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) }
@@ -176,6 +189,50 @@ fun CameraScreen(
     var isPreviewStreaming by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var rebindTrigger by remember { mutableIntStateOf(0) }
+    var useGlBeautyEffect by remember { mutableStateOf(true) }
+    var trackedFace by remember { mutableStateOf(NormalizedFaceData()) }
+
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val latestIsFrontCamera by rememberUpdatedState(uiState.isFrontCamera)
+    val beautyGlProcessor = remember {
+        BeautyGlSurfaceProcessor(
+            onGlFailure = {
+                mainHandler.post {
+                    if (useGlBeautyEffect) {
+                        useGlBeautyEffect = false
+                        rebindTrigger++
+                    }
+                }
+            },
+        )
+    }
+    val faceLandmarkTracker = remember {
+        FaceLandmarkTracker(
+            isFrontCameraProvider = { latestIsFrontCamera },
+            viewportSizeProvider = {
+                val w = previewView.width.takeIf { it > 0 } ?: 1080
+                val h = previewView.height.takeIf { it > 0 } ?: 1440
+                w to h
+            },
+            onFaceUpdated = { face ->
+                beautyGlProcessor.updateFaceData(face)
+                mainHandler.post {
+                    trackedFace = face
+                }
+            },
+        )
+    }
+
+    // Clear stale face coordinates cleanly when switching lenses
+    LaunchedEffect(uiState.isFrontCamera) {
+        trackedFace = NormalizedFaceData()
+        beautyGlProcessor.updateFaceData(NormalizedFaceData())
+    }
+
+    // Push filter & Face Beauty updates to the live GPU shader instantaneously (60fps, zero rebind)
+    LaunchedEffect(uiState.selectedFilter, uiState.beautySettings) {
+        beautyGlProcessor.updateParams(uiState.selectedFilter, uiState.beautySettings)
+    }
 
     val latestZoomRatio by rememberUpdatedState(uiState.zoomRatio)
     val latestFlashMode by rememberUpdatedState(uiState.flashMode)
@@ -183,7 +240,10 @@ fun CameraScreen(
     DisposableEffect(Unit) {
         onDispose {
             runCatching { cameraProviderRef?.unbindAll() }
+            runCatching { faceLandmarkTracker.close() }
+            runCatching { beautyGlProcessor.release() }
             runCatching { shutterSound?.release() }
+            analysisExecutor.shutdown()
             captureExecutor.shutdown()
         }
     }
@@ -231,7 +291,7 @@ fun CameraScreen(
     }
 
     // Bind CameraX deterministically after PreviewView is posted/attached
-    DisposableEffect(previewView, lifecycleOwner, uiState.isFrontCamera, rebindTrigger) {
+    DisposableEffect(previewView, lifecycleOwner, uiState.isFrontCamera, useGlBeautyEffect, rebindTrigger) {
         var active = true
         var cameraStateObserver: Observer<CameraState>? = null
         var observedCamera: Camera? = null
@@ -292,29 +352,85 @@ fun CameraScreen(
                             .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                             .build()
 
+                        val analysisResolution = ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    Size(640, 480),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                )
+                            )
+                            .build()
+                        val imageAnalysis = ImageAnalysis.Builder()
+                            .setResolutionSelector(analysisResolution)
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
+                            .also { it.setAnalyzer(analysisExecutor, faceLandmarkTracker) }
+
                         cameraProvider.unbindAll()
 
+                        var activeCapture = imageCapture
                         val cam = try {
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                imageCapture,
-                            )
-                        } catch (_: IllegalArgumentException) {
-                            // Fallback for constrained devices: bind with default minimal builders
-                            cameraProvider.unbindAll()
-                            val fallbackCapture = ImageCapture.Builder().build()
-                            imageCaptureRef = fallbackCapture
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                fallbackCapture,
-                            )
+                            if (useGlBeautyEffect) {
+                                beautyGlProcessor.updateParams(uiState.selectedFilter, uiState.beautySettings)
+                                // Tier 1: Full live GPU face sculpt + ML Kit face landmark tracker + AR lenses
+                                val fullGroup = UseCaseGroup.Builder()
+                                    .addUseCase(preview)
+                                    .addUseCase(imageCapture)
+                                    .addUseCase(imageAnalysis)
+                                    .addEffect(beautyGlProcessor.createCameraEffect())
+                                    .build()
+                                cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    fullGroup,
+                                )
+                            } else {
+                                cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageCapture,
+                                    imageAnalysis,
+                                )
+                            }
+                        } catch (_: Exception) {
+                            // Tier 2: Drop ImageAnalysis stream if device hardware limits concurrent surfaces
+                            try {
+                                cameraProvider.unbindAll()
+                                if (useGlBeautyEffect) {
+                                    val slimGroup = UseCaseGroup.Builder()
+                                        .addUseCase(preview)
+                                        .addUseCase(imageCapture)
+                                        .addEffect(beautyGlProcessor.createCameraEffect())
+                                        .build()
+                                    cameraProvider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        slimGroup,
+                                    )
+                                } else {
+                                    cameraProvider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture,
+                                    )
+                                }
+                            } catch (_: Exception) {
+                                // Tier 3: Ultimate direct fallback so camera always turns on
+                                useGlBeautyEffect = false
+                                cameraProvider.unbindAll()
+                                val fallbackCapture = ImageCapture.Builder().build()
+                                activeCapture = fallbackCapture
+                                cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    fallbackCapture,
+                                )
+                            }
                         }
 
-                        val activeCapture = imageCaptureRef ?: imageCapture
                         imageCaptureRef = activeCapture
 
                         // Only enable hardware flash if this camera actually has a flash unit
@@ -523,8 +639,16 @@ fun CameraScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    // Atmospheric filter tint + vignette overlay (real-time preview across all Android versions)
-                    FilterAtmosphereOverlay(filter = uiState.selectedFilter)
+                    // Fallback soft tint ONLY if hardware GL shader is unavailable
+                    if (!useGlBeautyEffect) {
+                        FilterAtmosphereOverlay(filter = uiState.selectedFilter)
+                    }
+
+                    // Live ML Kit-Tracked Snapchat AR Face Lens Overlay (Shades, Hearts, Butterflies, Sparkles)
+                    LiveFaceArOverlay(
+                        face = trackedFace,
+                        lens = uiState.selectedFilter.look.arLens,
+                    )
 
                     // Rule-of-Thirds Composition Grid
                     if (uiState.stampConfig.showGrid) {
@@ -557,8 +681,58 @@ fun CameraScreen(
                         )
                     }
 
-                    // Zoom Level Quick Selector Pills
+                    // Quick Live Beauty Toggle Pill (Top-Start)
                     if (isCameraReady) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (uiState.beautySettings.enabled) {
+                                        Color(0xCC1E1420)
+                                    } else {
+                                        GlassScrim
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    if (uiState.beautySettings.enabled) SunburstAmber.copy(alpha = 0.8f) else GlassBorder,
+                                    RoundedCornerShape(50),
+                                )
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleBeautyEnabled()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("btn_quick_beauty_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FaceRetouchingNatural,
+                                contentDescription = stringResource(R.string.cd_toggle_beauty),
+                                tint = if (uiState.beautySettings.enabled) SunburstAmber else Color.White.copy(alpha = 0.7f),
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = buildString {
+                                    append(if (uiState.beautySettings.enabled) "Sculpt ON" else "Sculpt OFF")
+                                    if (uiState.selectedFilter != CameraFilter.NORMAL) {
+                                        append(" • ")
+                                        append(uiState.selectedFilter.displayName)
+                                    }
+                                    if (trackedFace.hasFace) {
+                                        append(" • Face")
+                                    }
+                                },
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+
+                        // Zoom Level Quick Selector Pills (Top-End)
                         ZoomSelectorBar(
                             currentZoom = uiState.zoomRatio,
                             maxZoom = uiState.maxZoomRatio,
@@ -689,12 +863,19 @@ fun CameraScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Snapchat-Style Filter & Creative Frame Carousel
+            // Snapchat-Style AR Lenses, Live Face Sculpt & Creative Frame Carousel
             FilterAndFrameCarousel(
                 selectedFilter = uiState.selectedFilter,
                 selectedFrame = uiState.stampConfig.frameStyle,
+                beautySettings = uiState.beautySettings,
                 onFilterSelected = { viewModel.selectFilter(it) },
                 onFrameSelected = { viewModel.selectFrameStyle(it) },
+                onBeautyPresetSelected = { viewModel.selectBeautyPreset(it) },
+                onSmoothnessChanged = { viewModel.updateBeautySmoothness(it) },
+                onFairnessChanged = { viewModel.updateBeautyFairness(it) },
+                onFaceSlimChanged = { viewModel.updateBeautyFaceSlim(it) },
+                onEyeEnlargeChanged = { viewModel.updateBeautyEyeEnlarge(it) },
+                onLipTintChanged = { viewModel.updateBeautyLipTint(it) },
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -982,15 +1163,15 @@ private fun FilterAtmosphereOverlay(filter: CameraFilter) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         if (filter.previewOverlayArgb != 0L) {
             val baseColor = Color(filter.previewOverlayArgb)
-            drawRect(color = baseColor.copy(alpha = (baseColor.alpha * 1.15f).coerceIn(0f, 0.34f)))
+            drawRect(color = baseColor.copy(alpha = (baseColor.alpha * 0.9f).coerceIn(0f, 0.24f)))
         }
-        if (filter.vignetteStrength > 0.01f) {
+        if (filter.look.vignette > 0.01f) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.Transparent,
-                        Color.Black.copy(alpha = (filter.vignetteStrength * 0.68f).coerceIn(0f, 0.72f)),
+                        Color.Black.copy(alpha = (filter.look.vignette * 0.65f).coerceIn(0f, 0.55f)),
                     ),
                     radius = size.minDimension * 0.85f,
                 )

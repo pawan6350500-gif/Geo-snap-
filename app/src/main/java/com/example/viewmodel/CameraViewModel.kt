@@ -10,6 +10,8 @@ import com.example.data.LocationTracker
 import com.example.data.MediaStoreRepository
 import com.example.data.SettingsRepository
 import com.example.model.AspectRatioMode
+import com.example.model.BeautyPreset
+import com.example.model.BeautySettings
 import com.example.model.CameraFilter
 import com.example.model.CapturedPhoto
 import com.example.model.FlashModeOption
@@ -40,7 +42,8 @@ data class GeoSnapUiState(
     val location: LocationData = LocationData(),
     val dateTime: LiveDateTime = LiveDateTime(),
     val stampConfig: StampConfig = StampConfig(),
-    val selectedFilter: CameraFilter = CameraFilter.NORMAL,
+    val selectedFilter: CameraFilter = CameraFilter.PORCELAIN_DOLL,
+    val beautySettings: BeautySettings = BeautySettings(),
     val aspectRatio: AspectRatioMode = AspectRatioMode.RATIO_4_3,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
@@ -98,6 +101,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             dateTime = clock,
             stampConfig = persisted.stampConfig,
             selectedFilter = persisted.selectedFilter,
+            beautySettings = persisted.beautySettings,
             aspectRatio = persisted.aspectRatio,
             flashMode = persisted.flashMode,
             timerOption = persisted.timerOption,
@@ -167,6 +171,46 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectFilter(filter: CameraFilter) {
         viewModelScope.launch { settingsRepository.updateFilter(filter) }
+    }
+
+    fun toggleBeautyEnabled() {
+        val current = uiState.value.beautySettings
+        val next = current.copy(enabled = !current.enabled)
+        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    }
+
+    fun selectBeautyPreset(preset: BeautyPreset) {
+        viewModelScope.launch { settingsRepository.updateBeautySettings(preset.settings) }
+    }
+
+    fun updateBeautySmoothness(value: Float) {
+        val current = uiState.value.beautySettings
+        val next = current.copy(enabled = true, smoothness = value.coerceIn(0f, 1f))
+        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    }
+
+    fun updateBeautyFairness(value: Float) {
+        val current = uiState.value.beautySettings
+        val next = current.copy(enabled = true, fairness = value.coerceIn(0f, 1f))
+        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    }
+
+    fun updateBeautyFaceSlim(value: Float) {
+        val current = uiState.value.beautySettings
+        val next = current.copy(enabled = true, faceSlim = value.coerceIn(0f, 1f))
+        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    }
+
+    fun updateBeautyEyeEnlarge(value: Float) {
+        val current = uiState.value.beautySettings
+        val next = current.copy(enabled = true, eyeEnlarge = value.coerceIn(0f, 1f))
+        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    }
+
+    fun updateBeautyLipTint(value: Float) {
+        val current = uiState.value.beautySettings
+        val next = current.copy(enabled = true, lipTint = value.coerceIn(0f, 1f))
+        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
     }
 
     fun selectFrameStyle(frame: SnapFrameStyle) {
@@ -331,6 +375,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         isFrontCamera = snapshot.isFrontCamera,
                         aspectRatio = snapshot.aspectRatio,
                         filter = snapshot.selectedFilter,
+                        beautySettings = snapshot.beautySettings,
                         stampConfig = snapshot.stampConfig,
                         location = snapshot.location,
                         dateTime = captureTime,

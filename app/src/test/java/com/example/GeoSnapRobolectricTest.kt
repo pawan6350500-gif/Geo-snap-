@@ -10,14 +10,22 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import android.graphics.Canvas
+import com.example.camera.ActiveShaderParams
+import com.example.camera.FaceArLensRenderer
+import com.example.camera.PhotoBeautyProcessor
 import com.example.camera.PhotoStamper
 import com.example.data.SettingsRepository
+import com.example.model.ArFaceLens
 import com.example.model.AspectRatioMode
+import com.example.model.BeautyPreset
+import com.example.model.BeautySettings
 import com.example.model.CameraFilter
 import com.example.model.CapturedPhoto
 import com.example.model.FlashModeOption
 import com.example.model.LiveDateTime
 import com.example.model.LocationData
+import com.example.model.NormalizedFaceData
 import com.example.model.SnapFrameStyle
 import com.example.model.StampConfig
 import com.example.model.StampPosition
@@ -102,15 +110,102 @@ class GeoSnapRobolectricTest {
     }
 
     @Test
-    fun `all 12 camera filters have valid 20-value ColorMatrix arrays`() {
-        assertEquals(12, CameraFilter.entries.size)
+    fun `all 19 Snapchat-style face lenses produce valid clamped shader params`() {
+        assertEquals(19, CameraFilter.entries.size)
+        val beauty = BeautySettings(enabled = true, smoothness = 0.7f, fairness = 0.6f, faceSlim = 0.5f, eyeEnlarge = 0.4f, lipTint = 0.5f)
         for (filter in CameraFilter.entries) {
-            assertEquals(
-                "Filter ${filter.name} should have 20 ColorMatrix entries",
-                20,
-                filter.colorMatrix.size,
-            )
+            val params = ActiveShaderParams.from(filter, beauty)
+            assertTrue("Smooth out of bounds for ${filter.name}", params.smooth in 0f..1f)
+            assertTrue("Whiten out of bounds for ${filter.name}", params.whiten in 0f..1f)
+            assertTrue("FaceSlim out of bounds for ${filter.name}", params.faceSlim in 0f..1f)
+            assertTrue("EyeEnlarge out of bounds for ${filter.name}", params.eyeEnlarge in 0f..1f)
+            assertTrue("LipTint out of bounds for ${filter.name}", params.lipTint in 0f..0.95f)
+            assertTrue("Grayscale out of bounds for ${filter.name}", params.grayscale in 0f..1f)
+            assertTrue("OilPaint out of bounds for ${filter.name}", params.oilPaint in 0f..1f)
         }
+        assertEquals(1f, CameraFilter.STUDIO_BW.look.grayscale, 0.001f)
+        assertEquals(1f, CameraFilter.OIL_PAINT.look.oilPaint, 0.001f)
+    }
+
+    @Test
+    fun `photo beauty processor applies face liquify warp, porcelain whitening, lip tint, and all AR lenses`() {
+        val portrait = Bitmap.createBitmap(240, 320, Bitmap.Config.ARGB_8888)
+        portrait.eraseColor(Color.rgb(190, 140, 112)) // realistic wheatish skin tone
+
+        val trackedFace = NormalizedFaceData(
+            hasFace = true,
+            faceCenterX = 0.50f,
+            faceCenterY = 0.46f,
+            faceWidth = 0.46f,
+            faceHeight = 0.42f,
+            headRollDeg = 4f,
+            leftEyeX = 0.40f,
+            leftEyeY = 0.40f,
+            rightEyeX = 0.60f,
+            rightEyeY = 0.40f,
+            noseTipX = 0.50f,
+            noseTipY = 0.48f,
+            mouthCenterX = 0.50f,
+            mouthCenterY = 0.57f,
+            mouthWidth = 0.16f,
+            mouthHeight = 0.055f,
+            leftCheekX = 0.36f,
+            leftCheekY = 0.50f,
+            rightCheekX = 0.64f,
+            rightCheekY = 0.50f,
+            leftJawX = 0.30f,
+            leftJawY = 0.56f,
+            rightJawX = 0.70f,
+            rightJawY = 0.56f,
+            chinX = 0.50f,
+            chinY = 0.66f,
+            foreheadX = 0.50f,
+            foreheadY = 0.27f,
+        )
+
+        val porcelainOut = PhotoBeautyProcessor.applyBeautyAndFilter(
+            source = portrait,
+            filter = CameraFilter.SNOW_WHITE,
+            beauty = BeautyPreset.GLAM.settings,
+            detectedFace = trackedFace,
+        )
+        val fairPx = porcelainOut.getPixel(120, 145)
+        val origPx = portrait.getPixel(120, 145)
+        // Porcelain whitening must noticeably brighten & fair-tone the face skin
+        assertTrue(Color.red(fairPx) > Color.red(origPx) + 15)
+        assertTrue(Color.green(fairPx) > Color.green(origPx) + 15)
+        assertTrue(Color.blue(fairPx) > Color.blue(origPx) + 15)
+        porcelainOut.recycle()
+
+        val bwOut = PhotoBeautyProcessor.applyBeautyAndFilter(
+            source = portrait,
+            filter = CameraFilter.STUDIO_BW,
+            beauty = BeautyPreset.NATURAL.settings,
+            detectedFace = trackedFace,
+        )
+        val centerBw = bwOut.getPixel(120, 145)
+        assertTrue(abs(Color.red(centerBw) - Color.green(centerBw)) <= 2)
+        assertTrue(abs(Color.green(centerBw) - Color.blue(centerBw)) <= 2)
+        bwOut.recycle()
+
+        // Verify Oil Paint brushstroke pass renders cleanly
+        val oilOut = PhotoBeautyProcessor.applyBeautyAndFilter(
+            source = portrait,
+            filter = CameraFilter.OIL_PAINT,
+            beauty = BeautyPreset.NATURAL.settings,
+            detectedFace = trackedFace,
+        )
+        assertEquals(240, oilOut.width)
+        assertEquals(320, oilOut.height)
+        oilOut.recycle()
+
+        // Render every AR Face Lens (including Dog, Fire Eyes, Mustache, Boss Hat) without error
+        for (lens in ArFaceLens.entries) {
+            val arBmp = Bitmap.createBitmap(240, 320, Bitmap.Config.ARGB_8888)
+            FaceArLensRenderer.drawArLens(Canvas(arBmp), 240f, 320f, trackedFace, lens, animPhase = 0.35f)
+            arBmp.recycle()
+        }
+        portrait.recycle()
     }
 
     @Test
@@ -175,7 +270,7 @@ class GeoSnapRobolectricTest {
                     sourceBitmap = source,
                     recycleSource = false,
                     aspectRatio = AspectRatioMode.RATIO_4_3,
-                    filter = CameraFilter.VIVID,
+                    filter = CameraFilter.PARIS,
                     stampConfig = StampConfig(
                         template = template,
                         position = pos,
@@ -196,7 +291,7 @@ class GeoSnapRobolectricTest {
                 sourceBitmap = source,
                 recycleSource = false,
                 aspectRatio = AspectRatioMode.RATIO_4_3,
-                filter = CameraFilter.CYBER_NEON,
+                filter = CameraFilter.SNAP_GLAM,
                 stampConfig = StampConfig(
                     template = StampTemplate.SNAP_GEO,
                     frameStyle = frame,
@@ -211,12 +306,13 @@ class GeoSnapRobolectricTest {
     }
 
     @Test
-    fun `settings repository persists filter, flash, timer, aspect ratio and stamp config`() = runBlocking {
+    fun `settings repository persists filter, beauty, flash, timer, aspect ratio and stamp config`() = runBlocking {
         val repo = SettingsRepository(context)
         val initial = repo.settingsFlow.first()
         assertEquals(FlashModeOption.OFF, initial.flashMode)
 
-        repo.updateFilter(CameraFilter.CYBER_NEON)
+        repo.updateFilter(CameraFilter.PARIS)
+        repo.updateBeautySettings(BeautyPreset.GLAM.settings)
         repo.updateAspectRatio(AspectRatioMode.RATIO_16_9)
         repo.updateFlashMode(FlashModeOption.ON)
         repo.updateTimer(TimerOption.THREE)
@@ -232,7 +328,11 @@ class GeoSnapRobolectricTest {
         )
 
         val updated = repo.settingsFlow.first()
-        assertEquals(CameraFilter.CYBER_NEON, updated.selectedFilter)
+        assertEquals(CameraFilter.PARIS, updated.selectedFilter)
+        assertTrue(updated.beautySettings.enabled)
+        assertEquals(BeautyPreset.GLAM.settings.smoothness, updated.beautySettings.smoothness, 0.001f)
+        assertEquals(BeautyPreset.GLAM.settings.fairness, updated.beautySettings.fairness, 0.001f)
+        assertEquals(BeautyPreset.GLAM.settings.faceSlim, updated.beautySettings.faceSlim, 0.001f)
         assertEquals(AspectRatioMode.RATIO_16_9, updated.aspectRatio)
         assertEquals(FlashModeOption.ON, updated.flashMode)
         assertEquals(TimerOption.THREE, updated.timerOption)
@@ -269,9 +369,10 @@ class GeoSnapRobolectricTest {
     }
 
     @Test
-    fun `cuj filter and snap frame carousel switches tabs and selects items`() {
+    fun `cuj filter, face beauty, and snap frame carousel switches tabs and selects items`() {
         var pickedFilter = CameraFilter.NORMAL
         var pickedFrame = SnapFrameStyle.NONE
+        var pickedBeautyPreset: BeautyPreset? = null
 
         composeTestRule.setContent {
             GeoSnapTheme {
@@ -280,14 +381,22 @@ class GeoSnapRobolectricTest {
                     selectedFrame = pickedFrame,
                     onFilterSelected = { pickedFilter = it },
                     onFrameSelected = { pickedFrame = it },
+                    onBeautyPresetSelected = { pickedBeautyPreset = it },
                 )
             }
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("filter_golden").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("filter_dog_filter").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        assertEquals(CameraFilter.GOLDEN, pickedFilter)
+        assertEquals(CameraFilter.DOG_FILTER, pickedFilter)
+
+        composeTestRule.onNodeWithTag("tab_beauty").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("tool_beauty_slim").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("beauty_preset_glam").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(BeautyPreset.GLAM, pickedBeautyPreset)
 
         composeTestRule.onNodeWithTag("tab_frames").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()

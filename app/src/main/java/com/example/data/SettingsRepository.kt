@@ -5,9 +5,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AspectRatioMode
+import com.example.model.BeautySettings
 import com.example.model.CameraFilter
 import com.example.model.FlashModeOption
 import com.example.model.SnapFrameStyle
@@ -24,7 +26,8 @@ private val Context.geoSnapDataStore: DataStore<Preferences> by preferencesDataS
 
 data class PersistedCameraSettings(
     val stampConfig: StampConfig = StampConfig(),
-    val selectedFilter: CameraFilter = CameraFilter.NORMAL,
+    val selectedFilter: CameraFilter = CameraFilter.PORCELAIN_DOLL,
+    val beautySettings: BeautySettings = BeautySettings(),
     val aspectRatio: AspectRatioMode = AspectRatioMode.RATIO_4_3,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
@@ -45,6 +48,12 @@ class SettingsRepository(private val context: Context) {
         val CUSTOM_TAG = stringPreferencesKey("custom_tag")
         val SHOW_GRID = booleanPreferencesKey("show_grid")
         val SELECTED_FILTER = stringPreferencesKey("selected_filter")
+        val BEAUTY_ENABLED = booleanPreferencesKey("beauty_enabled")
+        val BEAUTY_SMOOTHNESS = floatPreferencesKey("beauty_smoothness")
+        val BEAUTY_FAIRNESS = floatPreferencesKey("beauty_fairness")
+        val BEAUTY_FACE_SLIM = floatPreferencesKey("beauty_face_slim")
+        val BEAUTY_EYE_ENLARGE = floatPreferencesKey("beauty_eye_enlarge")
+        val BEAUTY_LIP_TINT = floatPreferencesKey("beauty_lip_tint")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
         val FLASH_MODE = stringPreferencesKey("flash_mode")
         val TIMER_OPTION = stringPreferencesKey("timer_option")
@@ -62,7 +71,7 @@ class SettingsRepository(private val context: Context) {
             ?: SnapFrameStyle.NONE
         val filter = prefs[Keys.SELECTED_FILTER]
             ?.let { name -> CameraFilter.entries.firstOrNull { it.name == name } }
-            ?: CameraFilter.NORMAL
+            ?: CameraFilter.PORCELAIN_DOLL
         val aspectRatio = prefs[Keys.ASPECT_RATIO]
             ?.let { name -> AspectRatioMode.entries.firstOrNull { it.name == name } }
             ?: AspectRatioMode.RATIO_4_3
@@ -72,6 +81,16 @@ class SettingsRepository(private val context: Context) {
         val timerOption = prefs[Keys.TIMER_OPTION]
             ?.let { name -> TimerOption.entries.firstOrNull { it.name == name } }
             ?: TimerOption.OFF
+
+        val defaultBeauty = BeautySettings()
+        val beautySettings = BeautySettings(
+            enabled = prefs[Keys.BEAUTY_ENABLED] ?: defaultBeauty.enabled,
+            smoothness = (prefs[Keys.BEAUTY_SMOOTHNESS] ?: defaultBeauty.smoothness).coerceIn(0f, 1f),
+            fairness = (prefs[Keys.BEAUTY_FAIRNESS] ?: defaultBeauty.fairness).coerceIn(0f, 1f),
+            faceSlim = (prefs[Keys.BEAUTY_FACE_SLIM] ?: defaultBeauty.faceSlim).coerceIn(0f, 1f),
+            eyeEnlarge = (prefs[Keys.BEAUTY_EYE_ENLARGE] ?: defaultBeauty.eyeEnlarge).coerceIn(0f, 1f),
+            lipTint = (prefs[Keys.BEAUTY_LIP_TINT] ?: defaultBeauty.lipTint).coerceIn(0f, 1f),
+        )
 
         PersistedCameraSettings(
             stampConfig = StampConfig(
@@ -88,6 +107,7 @@ class SettingsRepository(private val context: Context) {
                 showGrid = prefs[Keys.SHOW_GRID] ?: false,
             ),
             selectedFilter = filter,
+            beautySettings = beautySettings,
             aspectRatio = aspectRatio,
             flashMode = flashMode,
             timerOption = timerOption,
@@ -112,6 +132,17 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun updateFilter(filter: CameraFilter) {
         context.geoSnapDataStore.edit { it[Keys.SELECTED_FILTER] = filter.name }
+    }
+
+    suspend fun updateBeautySettings(beauty: BeautySettings) {
+        context.geoSnapDataStore.edit { prefs ->
+            prefs[Keys.BEAUTY_ENABLED] = beauty.enabled
+            prefs[Keys.BEAUTY_SMOOTHNESS] = beauty.smoothness.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_FAIRNESS] = beauty.fairness.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_FACE_SLIM] = beauty.faceSlim.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_EYE_ENLARGE] = beauty.eyeEnlarge.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_LIP_TINT] = beauty.lipTint.coerceIn(0f, 1f)
+        }
     }
 
     suspend fun updateAspectRatio(mode: AspectRatioMode) {

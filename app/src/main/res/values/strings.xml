@@ -36,9 +36,16 @@
     <string name="gps_locked">GPS Locked</string>
     <string name="gps_address_resolving">Resolving address…</string>
 
-    <!-- Filter & Frame Modes -->
-    <string name="tab_filters">Filters</string>
-    <string name="tab_frames">Snap Frames</string>
+    <!-- Filter, Beauty & Frame Modes -->
+    <string name="tab_filters">Snap Lenses</string>
+    <string name="tab_beauty">Face Sculpt</string>
+    <string name="tab_frames">Frames</string>
+    <string name="beauty_smooth">Smooth</string>
+    <string name="beauty_fair">Fair</string>
+    <string name="beauty_slim">Face Cut</string>
+    <string name="beauty_eyes">Big Eyes</string>
+    <string name="beauty_lips">Lips</string>
+    <string name="cd_toggle_beauty">Toggle live face beauty</string>
 
     <!-- Stamp Customizer -->
     <string name="stamp_studio_title">GPS Stamp Studio</string>
