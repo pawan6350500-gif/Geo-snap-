@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -96,6 +97,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -124,8 +127,11 @@ import com.example.camera.FaceLandmarkTracker
 import com.example.camera.LiveFaceArOverlay
 import com.example.model.AspectRatioMode
 import com.example.model.CameraFilter
+import com.example.model.CapturedPhoto
 import com.example.model.FlashModeOption
 import com.example.model.NormalizedFaceData
+import com.example.model.StampPosition
+import com.example.model.StampTemplate
 import com.example.model.TimerOption
 import com.example.ui.components.FilterAndFrameCarousel
 import com.example.ui.components.LiveSnapFrameOverlay
@@ -147,7 +153,10 @@ import com.example.viewmodel.GeoSnapUiState
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val RoseHighlight = Color(0xFFFF7EB3)
 
 @Composable
 fun CameraScreen(
@@ -167,9 +176,7 @@ fun CameraScreen(
         }.getOrNull()
     }
 
-    // Create PreviewView directly in composition (never via mutableState inside AndroidView factory)
-    // Use PERFORMANCE mode (CameraX official default: SurfaceView with automatic TextureView fallback)
-    // so live camera video streams reliably across all physical phones and emulators.
+    // Hardware SurfaceView (CameraX PERFORMANCE default) for smooth 60fps full-screen live preview
     val previewView = remember(context) {
         PreviewView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -191,6 +198,9 @@ fun CameraScreen(
     var rebindTrigger by remember { mutableIntStateOf(0) }
     var useGlBeautyEffect by remember { mutableStateOf(true) }
     var trackedFace by remember { mutableStateOf(NormalizedFaceData()) }
+    var liveThumbnail by remember { mutableStateOf<ImageBitmap?>(null) }
+    var filterToastVisible by remember { mutableStateOf(false) }
+    var lastToastFilter by remember { mutableStateOf<CameraFilter?>(null) }
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val latestIsFrontCamera by rememberUpdatedState(uiState.isFrontCamera)
@@ -211,7 +221,7 @@ fun CameraScreen(
             isFrontCameraProvider = { latestIsFrontCamera },
             viewportSizeProvider = {
                 val w = previewView.width.takeIf { it > 0 } ?: 1080
-                val h = previewView.height.takeIf { it > 0 } ?: 1440
+                val h = previewView.height.takeIf { it > 0 } ?: 1920
                 w to h
             },
             onFaceUpdated = { face ->
@@ -220,18 +230,35 @@ fun CameraScreen(
                     trackedFace = face
                 }
             },
+            onThumbnailFrame = { bmp ->
+                val imgBmp = bmp.asImageBitmap()
+                mainHandler.post {
+                    liveThumbnail = imgBmp
+                }
+            },
         )
     }
 
-    // Clear stale face coordinates cleanly when switching lenses
+    // Clear stale face geometry & thumbnail cleanly when switching front/rear camera
     LaunchedEffect(uiState.isFrontCamera) {
         trackedFace = NormalizedFaceData()
+        liveThumbnail = null
         beautyGlProcessor.updateFaceData(NormalizedFaceData())
     }
 
-    // Push filter & Face Beauty updates to the live GPU shader instantaneously (60fps, zero rebind)
+    // Push filter & 8-control AI Beauty updates to GPU shader smoothly (interpolated on GL thread)
     LaunchedEffect(uiState.selectedFilter, uiState.beautySettings) {
         beautyGlProcessor.updateParams(uiState.selectedFilter, uiState.beautySettings)
+    }
+
+    // Smooth Snapchat-style floating filter name toast on preset changes
+    LaunchedEffect(uiState.selectedFilter) {
+        if (lastToastFilter != null && lastToastFilter != uiState.selectedFilter) {
+            filterToastVisible = true
+            delay(1150L)
+            filterToastVisible = false
+        }
+        lastToastFilter = uiState.selectedFilter
     }
 
     val latestZoomRatio by rememberUpdatedState(uiState.zoomRatio)
@@ -248,7 +275,7 @@ fun CameraScreen(
         }
     }
 
-    // Observe PreviewView stream state so we know for real when frames are rendering
+    // Observe PreviewView stream state
     DisposableEffect(previewView) {
         val streamObserver = Observer<PreviewView.StreamState> { state ->
             isPreviewStreaming = (state == PreviewView.StreamState.STREAMING)
@@ -372,7 +399,7 @@ fun CameraScreen(
                         val cam = try {
                             if (useGlBeautyEffect) {
                                 beautyGlProcessor.updateParams(uiState.selectedFilter, uiState.beautySettings)
-                                // Tier 1: Full live GPU face sculpt + ML Kit face landmark tracker + AR lenses
+                                // Tier 1: Full GPU AI Beauty + ML Kit face landmark tracker + live thumbnails
                                 val fullGroup = UseCaseGroup.Builder()
                                     .addUseCase(preview)
                                     .addUseCase(imageCapture)
@@ -394,7 +421,7 @@ fun CameraScreen(
                                 )
                             }
                         } catch (_: Exception) {
-                            // Tier 2: Drop ImageAnalysis stream if device hardware limits concurrent surfaces
+                            // Tier 2: Drop ImageAnalysis if device camera HAL limits concurrent surfaces
                             try {
                                 cameraProvider.unbindAll()
                                 if (useGlBeautyEffect) {
@@ -417,7 +444,7 @@ fun CameraScreen(
                                     )
                                 }
                             } catch (_: Exception) {
-                                // Tier 3: Ultimate direct fallback so camera always turns on
+                                // Tier 3: Direct guaranteed preview + capture fallback
                                 useGlBeautyEffect = false
                                 cameraProvider.unbindAll()
                                 val fallbackCapture = ImageCapture.Builder().build()
@@ -433,7 +460,6 @@ fun CameraScreen(
 
                         imageCaptureRef = activeCapture
 
-                        // Only enable hardware flash if this camera actually has a flash unit
                         val canUseFlash = cam.cameraInfo.hasFlashUnit() && !uiState.isFrontCamera
                         activeCapture.flashMode = if (canUseFlash) {
                             latestFlashMode.toCameraXFlashMode()
@@ -449,7 +475,6 @@ fun CameraScreen(
                             viewModel.updateZoomBounds(zs.minZoomRatio, zs.maxZoomRatio)
                         }
 
-                        // Monitor live hardware camera state for async Camera2 errors
                         val stateObs = Observer<CameraState> { state ->
                             val err = state.error
                             if (err != null) {
@@ -535,19 +560,142 @@ fun CameraScreen(
         )
     }
 
+    val isFullScreenPreview = uiState.aspectRatio == AspectRatioMode.RATIO_16_9
+
+    // Full-Screen Dark Luxury Camera Canvas
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
+        // LAYER 1: Full-Screen Edge-to-Edge Live Camera Stage
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val frameModifier = if (isFullScreenPreview) {
+                Modifier.fillMaxSize()
+            } else {
+                val frameAspect = uiState.aspectRatio.ratioWidth.toFloat() / uiState.aspectRatio.ratioHeight.toFloat()
+                val safeMaxHeight = (maxHeight - 250.dp).coerceAtLeast(240.dp)
+                val containerAspect = maxWidth / safeMaxHeight
+                val fittedW = if (containerAspect > frameAspect) safeMaxHeight * frameAspect else maxWidth
+                val fittedH = if (containerAspect > frameAspect) safeMaxHeight else maxWidth / frameAspect
+                Modifier
+                    .offset(y = (-24).dp)
+                    .width(fittedW)
+                    .height(fittedH)
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+            }
+
+            Box(
+                modifier = frameModifier
+                    .background(Color.Black)
+                    .pointerInput(boundCamera) {
+                        detectTransformGestures { _, _, zoomChange, _ ->
+                            if (zoomChange != 1f) {
+                                viewModel.setZoomRatio(latestZoomRatio * zoomChange)
+                            }
+                        }
+                    }
+                    .pointerInput(previewView, boundCamera) {
+                        detectTapGestures { offset ->
+                            focusIndicatorOffset = offset
+                            val cam = boundCamera ?: return@detectTapGestures
+                            val point = previewView.meteringPointFactory.createPoint(offset.x, offset.y)
+                            val action = FocusMeteringAction.Builder(point)
+                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                .build()
+                            cam.cameraControl.startFocusAndMetering(action)
+                        }
+                    },
+            ) {
+                // Unclipped Hardware CameraX PreviewView
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                // Soft fallback overlay ONLY when hardware GL shader is unavailable
+                if (!useGlBeautyEffect) {
+                    FilterAtmosphereOverlay(filter = uiState.selectedFilter)
+                }
+
+                // Live ML Kit-Tracked Snapchat AR Face Lens Overlay
+                LiveFaceArOverlay(
+                    face = trackedFace,
+                    lens = uiState.selectedFilter.look.arLens,
+                )
+
+                // Rule-of-Thirds Composition Grid
+                if (uiState.stampConfig.showGrid) {
+                    CompositionGridOverlay()
+                }
+
+                // Creative Frame Overlay
+                LiveSnapFrameOverlay(frameStyle = uiState.stampConfig.frameStyle)
+
+                // Live GPS Stamp Overlay — safely clear of floating top/bottom chrome in 16:9 full-screen
+                val stampClearanceMod = if (
+                    isFullScreenPreview &&
+                    uiState.stampConfig.template != StampTemplate.POSTCARD
+                ) {
+                    if (uiState.stampConfig.position == StampPosition.TOP) {
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = 132.dp)
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding()
+                            .padding(bottom = 228.dp)
+                    }
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                LiveStampOverlay(
+                    config = uiState.stampConfig,
+                    location = uiState.location,
+                    dateTime = uiState.dateTime,
+                    modifier = stampClearanceMod,
+                )
+
+                // Tap-to-Focus Reticle
+                focusIndicatorOffset?.let { offset ->
+                    val sizePx = with(LocalDensity.current) { 64.dp.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (offset.x - sizePx / 2f).roundToInt(),
+                                    (offset.y - sizePx / 2f).roundToInt(),
+                                )
+                            }
+                            .size(64.dp)
+                            .border(2.dp, SunburstAmber, CircleShape),
+                    )
+                }
+            }
+        }
+
+        // LAYER 2: Floating Top Dark Glass Controls & Live GPS Telemetry
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xD806090F),
+                            Color(0x8806090F),
+                            Color.Transparent,
+                        ),
+                    )
+                )
                 .statusBarsPadding()
-                .navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(bottom = 14.dp),
         ) {
-            // Top Translucent Camera Controls Bar
             TopCameraControlBar(
                 flashMode = uiState.flashMode,
                 timerOption = uiState.timerOption,
@@ -572,7 +720,6 @@ fun CameraScreen(
                 onStampStudioClick = { viewModel.setStampSheetVisible(true) },
             )
 
-            // Live GPS Telemetry Signal Strip
             GpsStatusPill(
                 uiState = uiState,
                 onClick = {
@@ -583,304 +730,275 @@ fun CameraScreen(
                         viewModel.refreshLocation()
                     }
                 },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
             )
 
-            // Main Viewfinder Stage: strictly fitted to available bounds so stamp is never clipped
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = if (uiState.aspectRatio == AspectRatioMode.RATIO_16_9) 6.dp else 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val frameAspect = uiState.aspectRatio.ratioWidth.toFloat() / uiState.aspectRatio.ratioHeight.toFloat()
-                val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else frameAspect
-
-                val fittedWidth = if (containerAspect > frameAspect) {
-                    maxHeight * frameAspect
-                } else {
-                    maxWidth
-                }
-                val fittedHeight = if (containerAspect > frameAspect) {
-                    maxHeight
-                } else {
-                    maxWidth / frameAspect
-                }
-
-                Box(
+            // AI Beauty Status Toggle Pill + Zoom Selector Row
+            if (isCameraReady) {
+                Row(
                     modifier = Modifier
-                        .width(fittedWidth)
-                        .height(fittedHeight)
-                        .background(Color.Black)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-                        .pointerInput(boundCamera) {
-                            detectTransformGestures { _, _, zoomChange, _ ->
-                                if (zoomChange != 1f) {
-                                    viewModel.setZoomRatio(latestZoomRatio * zoomChange)
-                                }
-                            }
-                        }
-                        .pointerInput(previewView, boundCamera) {
-                            detectTapGestures { offset ->
-                                focusIndicatorOffset = offset
-                                val cam = boundCamera ?: return@detectTapGestures
-                                val point = previewView.meteringPointFactory.createPoint(offset.x, offset.y)
-                                val action = FocusMeteringAction.Builder(point)
-                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                                    .build()
-                                cam.cameraControl.startFocusAndMetering(action)
-                            }
-                        },
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Live CameraX PreviewView (unclipped hardware SurfaceView for 100% reliable live stream)
-                    AndroidView(
-                        factory = { previewView },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    // Fallback soft tint ONLY if hardware GL shader is unavailable
-                    if (!useGlBeautyEffect) {
-                        FilterAtmosphereOverlay(filter = uiState.selectedFilter)
+                    val beautyActive = uiState.beautySettings.enabled
+                    val pillAccent = if (uiState.selectedFilter == CameraFilter.KOREAN_GLASS) {
+                        RoseHighlight
+                    } else {
+                        SunburstAmber
                     }
 
-                    // Live ML Kit-Tracked Snapchat AR Face Lens Overlay (Shades, Hearts, Butterflies, Sparkles)
-                    LiveFaceArOverlay(
-                        face = trackedFace,
-                        lens = uiState.selectedFilter.look.arLens,
-                    )
-
-                    // Rule-of-Thirds Composition Grid
-                    if (uiState.stampConfig.showGrid) {
-                        CompositionGridOverlay()
-                    }
-
-                    // Snapchat-style Creative Frame Overlay
-                    LiveSnapFrameOverlay(frameStyle = uiState.stampConfig.frameStyle)
-
-                    // Live GPS Location, Address, Coordinates, Date & Time Stamp Overlay
-                    LiveStampOverlay(
-                        config = uiState.stampConfig,
-                        location = uiState.location,
-                        dateTime = uiState.dateTime,
-                    )
-
-                    // Tap-to-Focus Reticle
-                    focusIndicatorOffset?.let { offset ->
-                        val sizePx = with(LocalDensity.current) { 64.dp.toPx() }
-                        Box(
-                            modifier = Modifier
-                                .offset {
-                                    IntOffset(
-                                        (offset.x - sizePx / 2f).roundToInt(),
-                                        (offset.y - sizePx / 2f).roundToInt(),
-                                    )
-                                }
-                                .size(64.dp)
-                                .border(2.dp, SunburstAmber, CircleShape),
-                        )
-                    }
-
-                    // Quick Live Beauty Toggle Pill (Top-Start)
-                    if (isCameraReady) {
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(12.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (uiState.beautySettings.enabled) {
-                                        Color(0xCC1E1420)
-                                    } else {
-                                        GlassScrim
-                                    }
-                                )
-                                .border(
-                                    1.dp,
-                                    if (uiState.beautySettings.enabled) SunburstAmber.copy(alpha = 0.8f) else GlassBorder,
-                                    RoundedCornerShape(50),
-                                )
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.toggleBeautyEnabled()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("btn_quick_beauty_toggle"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FaceRetouchingNatural,
-                                contentDescription = stringResource(R.string.cd_toggle_beauty),
-                                tint = if (uiState.beautySettings.enabled) SunburstAmber else Color.White.copy(alpha = 0.7f),
-                                modifier = Modifier.size(15.dp),
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xAD0B1018))
+                            .border(
+                                1.dp,
+                                if (beautyActive) pillAccent.copy(alpha = 0.72f) else GlassBorder,
+                                RoundedCornerShape(50),
                             )
-                            Text(
-                                text = buildString {
-                                    append(if (uiState.beautySettings.enabled) "Sculpt ON" else "Sculpt OFF")
-                                    if (uiState.selectedFilter != CameraFilter.NORMAL) {
-                                        append(" • ")
-                                        append(uiState.selectedFilter.displayName)
-                                    }
-                                    if (trackedFace.hasFace) {
-                                        append(" • Face")
-                                    }
-                                },
-                                color = Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-
-                        // Zoom Level Quick Selector Pills (Top-End)
-                        ZoomSelectorBar(
-                            currentZoom = uiState.zoomRatio,
-                            maxZoom = uiState.maxZoomRatio,
-                            onSelectZoom = { viewModel.setZoomRatio(it) },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp),
-                        )
-                    }
-
-                    // Initializing Camera Indicator
-                    if (!isCameraReady && !isPreviewStreaming && cameraError == null) {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(GlassScrim)
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                color = SunburstAmber,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.camera_starting),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-
-                    // Camera Error & Retry Overlay
-                    cameraError?.let { errorMsg ->
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(24.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Color(0xEE11161F))
-                                .border(1.dp, SnapCoral.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ErrorOutline,
-                                contentDescription = null,
-                                tint = SnapCoral,
-                                modifier = Modifier.size(34.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.camera_error_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                text = errorMsg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            Button(
-                                onClick = { rebindTrigger++ },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SunburstAmber,
-                                    contentColor = OnSunburstAmber,
-                                ),
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier.testTag("btn_retry_camera"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.camera_retry),
-                                    fontWeight = FontWeight.Bold,
-                                )
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleBeautyEnabled()
                             }
-                        }
-                    }
-
-                    // Timer Countdown Overlay
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = uiState.countdownSeconds > 0,
-                        enter = scaleIn() + fadeIn(),
-                        exit = scaleOut() + fadeOut(),
-                        modifier = Modifier.align(Alignment.Center),
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                            .testTag("btn_quick_beauty_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(116.dp)
-                                .clip(CircleShape)
-                                .background(GlassScrim)
-                                .border(3.dp, SunburstAmber, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = uiState.countdownSeconds.toString(),
-                                color = SunburstAmber,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 54.sp,
-                            )
-                        }
-                    }
-
-                    // Crisp Shutter Flash Feedback
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = uiState.showShutterFlash,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.White.copy(alpha = 0.85f)),
+                        Icon(
+                            imageVector = Icons.Filled.FaceRetouchingNatural,
+                            contentDescription = stringResource(R.string.cd_toggle_beauty),
+                            tint = if (beautyActive) pillAccent else Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = buildString {
+                                append(if (beautyActive) "AI Beauty" else "Beauty OFF")
+                                if (uiState.selectedFilter != CameraFilter.NORMAL) {
+                                    append(" • ")
+                                    append(uiState.selectedFilter.displayName)
+                                }
+                                if (trackedFace.hasFace) {
+                                    append(" • Face")
+                                }
+                            },
+                            color = Color.White,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+
+                    ZoomSelectorBar(
+                        currentZoom = uiState.zoomRatio,
+                        maxZoom = uiState.maxZoomRatio,
+                        onSelectZoom = { viewModel.setZoomRatio(it) },
+                    )
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
+        // LAYER 3: Smooth Floating Filter Switch Toast
+        AnimatedVisibility(
+            visible = filterToastVisible,
+            enter = fadeIn() + scaleIn(initialScale = 0.88f),
+            exit = fadeOut() + scaleOut(targetScale = 0.92f),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-64).dp),
+        ) {
+            val activeFilter = uiState.selectedFilter
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xC80A0E16))
+                    .border(
+                        1.dp,
+                        if (activeFilter == CameraFilter.KOREAN_GLASS) RoseHighlight.copy(alpha = 0.8f)
+                        else SunburstAmber.copy(alpha = 0.7f),
+                        RoundedCornerShape(50),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = if (activeFilter == CameraFilter.KOREAN_GLASS) RoseHighlight else SunburstAmber,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = activeFilter.displayName,
+                    color = Color.White,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    text = activeFilter.badgeTag,
+                    color = if (activeFilter == CameraFilter.KOREAN_GLASS) RoseHighlight else SunburstAmber,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                )
+            }
+        }
 
-            // Snapchat-Style AR Lenses, Live Face Sculpt & Creative Frame Carousel
+        // LAYER 4: Initializing / Error / Countdown / Shutter Flash Overlays
+        if (!isCameraReady && !isPreviewStreaming && cameraError == null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(GlassScrim)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    color = SunburstAmber,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = stringResource(R.string.camera_starting),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+
+        cameraError?.let { errorMsg ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xEE11161F))
+                    .border(1.dp, SnapCoral.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ErrorOutline,
+                    contentDescription = null,
+                    tint = SnapCoral,
+                    modifier = Modifier.size(34.dp),
+                )
+                Text(
+                    text = stringResource(R.string.camera_error_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = errorMsg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Button(
+                    onClick = { rebindTrigger++ },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SunburstAmber,
+                        contentColor = OnSunburstAmber,
+                    ),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.testTag("btn_retry_camera"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.camera_retry),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.countdownSeconds > 0,
+            enter = scaleIn() + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(116.dp)
+                    .clip(CircleShape)
+                    .background(GlassScrim)
+                    .border(3.dp, SunburstAmber, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = uiState.countdownSeconds.toString(),
+                    color = SunburstAmber,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 54.sp,
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.showShutterFlash,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.82f)),
+            )
+        }
+
+        // LAYER 5: Floating Bottom Dark Gradient Scrim with Filter Carousel, Beauty Studio & Shutter Deck
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xB806090F),
+                            Color(0xEE06090F),
+                        ),
+                    )
+                )
+                .navigationBarsPadding()
+                .padding(top = 18.dp, bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             FilterAndFrameCarousel(
                 selectedFilter = uiState.selectedFilter,
                 selectedFrame = uiState.stampConfig.frameStyle,
                 beautySettings = uiState.beautySettings,
+                liveThumbnail = liveThumbnail,
                 onFilterSelected = { viewModel.selectFilter(it) },
                 onFrameSelected = { viewModel.selectFrameStyle(it) },
                 onBeautyPresetSelected = { viewModel.selectBeautyPreset(it) },
                 onSmoothnessChanged = { viewModel.updateBeautySmoothness(it) },
-                onFairnessChanged = { viewModel.updateBeautyFairness(it) },
-                onFaceSlimChanged = { viewModel.updateBeautyFaceSlim(it) },
-                onEyeEnlargeChanged = { viewModel.updateBeautyEyeEnlarge(it) },
+                onGlowChanged = { viewModel.updateBeautyGlow(it) },
+                onBrightnessChanged = { viewModel.updateBeautyBrightness(it) },
+                onShadowCorrectionChanged = { viewModel.updateBeautyShadowCorrection(it) },
                 onLipTintChanged = { viewModel.updateBeautyLipTint(it) },
+                onBlushChanged = { viewModel.updateBeautyBlush(it) },
+                onEyeEnhanceChanged = { viewModel.updateBeautyEyeEnhance(it) },
+                onFaceReshapeChanged = { viewModel.updateBeautyFaceReshape(it) },
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Bottom Shutter Deck: Gallery | Shutter | Flip Camera
             BottomShutterDeck(
                 latestPhoto = uiState.galleryPhotos.firstOrNull(),
                 isCapturing = uiState.isCapturing,
@@ -896,11 +1014,9 @@ fun CameraScreen(
                     viewModel.toggleCameraLens()
                 },
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
 
-        // Floating Status Banner (Saved to Gallery with 1-tap View)
+        // LAYER 6: Floating Status Banner (Saved to Gallery with 1-tap View)
         AnimatedVisibility(
             visible = uiState.statusBannerMessage != null,
             enter = fadeIn() + scaleIn(initialScale = 0.9f),
@@ -908,7 +1024,7 @@ fun CameraScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 98.dp),
+                .padding(top = 142.dp),
         ) {
             uiState.statusBannerMessage?.let { msg ->
                 val savedPhoto = uiState.lastSavedPhoto
@@ -949,7 +1065,7 @@ fun CameraScreen(
             }
         }
 
-        // GPS Stamp Customizer Bottom Sheet
+        // LAYER 7: GPS Stamp Customizer Bottom Sheet
         if (uiState.showStampSheet) {
             StampCustomizerSheet(
                 config = uiState.stampConfig,
@@ -1017,10 +1133,10 @@ private fun TopCameraControlBar(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(ObsidianSurfaceElevated)
-                .border(1.dp, GlassBorder, RoundedCornerShape(50))
+                .background(Color(0x9E0D121B))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
                 .clickable(onClick = onAspectRatioClick)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 13.dp, vertical = 10.dp)
                 .testTag("btn_aspect_ratio"),
             contentAlignment = Alignment.Center,
         ) {
@@ -1029,7 +1145,7 @@ private fun TopCameraControlBar(
                 color = Color.White,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
             )
         }
 
@@ -1045,8 +1161,8 @@ private fun TopCameraControlBar(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(SunburstAmber.copy(alpha = 0.18f))
-                .border(1.dp, SunburstAmber.copy(alpha = 0.7f), RoundedCornerShape(50))
+                .background(SunburstAmber.copy(alpha = 0.20f))
+                .border(1.dp, SunburstAmber.copy(alpha = 0.72f), RoundedCornerShape(50))
                 .clickable(onClick = onStampStudioClick)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("btn_stamp_studio"),
@@ -1057,7 +1173,7 @@ private fun TopCameraControlBar(
                 imageVector = Icons.Filled.Tune,
                 contentDescription = stringResource(R.string.cd_stamp_studio),
                 tint = SunburstAmber,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(17.dp),
             )
             Text(
                 text = "Stamp",
@@ -1083,8 +1199,12 @@ private fun TopActionIcon(
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
-            .background(if (active) SunburstAmber.copy(alpha = 0.16f) else ObsidianSurfaceElevated)
-            .border(1.dp, if (active) SunburstAmber.copy(alpha = 0.55f) else GlassBorder, CircleShape)
+            .background(if (active) SunburstAmber.copy(alpha = 0.22f) else Color(0x9E0D121B))
+            .border(
+                1.dp,
+                if (active) SunburstAmber.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
+                CircleShape,
+            )
             .testTag(testTag),
     ) {
         Icon(
@@ -1123,25 +1243,25 @@ private fun GpsStatusPill(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
-            .background(ObsidianSurfaceElevated.copy(alpha = 0.9f))
+            .background(Color(0xA80B1018))
             .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .testTag("gps_status_pill"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Icon(
             imageVector = statusIcon,
             contentDescription = stringResource(R.string.cd_refresh_gps),
             tint = statusColor,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
         )
         Text(
             text = statusText,
             color = Color.White,
             fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1152,7 +1272,7 @@ private fun GpsStatusPill(
             color = TelemetryCyan,
             fontFamily = JetBrainsMonoFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
         )
     }
 }
@@ -1204,20 +1324,20 @@ private fun ZoomSelectorBar(
         if (maxZoom >= 2f) add(2f)
         if (maxZoom >= 3f) add(3f)
     }
-    Column(
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(GlassScrim)
-            .border(1.dp, GlassBorder, RoundedCornerShape(50))
-            .padding(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .background(Color(0xAD0B1018))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         presets.forEach { preset ->
-            val selected = kotlin.math.abs(currentZoom - preset) < 0.35f
+            val selected = abs(currentZoom - preset) < 0.35f
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(if (selected) SunburstAmber else Color.Transparent)
                     .clickable { onSelectZoom(preset) }
@@ -1229,7 +1349,7 @@ private fun ZoomSelectorBar(
                     color = if (selected) Color(0xFF140F00) else Color.White,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                 )
             }
         }
@@ -1238,7 +1358,7 @@ private fun ZoomSelectorBar(
 
 @Composable
 private fun BottomShutterDeck(
-    latestPhoto: com.example.model.CapturedPhoto?,
+    latestPhoto: CapturedPhoto?,
     isCapturing: Boolean,
     isCameraReady: Boolean,
     isTimerRunning: Boolean,
@@ -1247,7 +1367,7 @@ private fun BottomShutterDeck(
     onFlipCameraClick: () -> Unit,
 ) {
     val shutterScale by animateFloatAsState(
-        targetValue = if (isCapturing) 0.88f else 1f,
+        targetValue = if (isCapturing) 0.87f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "shutterScale",
     )
@@ -1255,7 +1375,7 @@ private fun BottomShutterDeck(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = 30.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1264,8 +1384,12 @@ private fun BottomShutterDeck(
             modifier = Modifier
                 .size(54.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(ObsidianSurfaceElevated)
-                .border(1.5.dp, if (latestPhoto != null) SunburstAmber else GlassBorder, RoundedCornerShape(16.dp))
+                .background(ObsidianSurfaceElevated.copy(alpha = 0.88f))
+                .border(
+                    width = 1.5.dp,
+                    color = if (latestPhoto != null) SunburstAmber else Color.White.copy(alpha = 0.24f),
+                    shape = RoundedCornerShape(16.dp),
+                )
                 .clickable(onClick = onGalleryClick)
                 .testTag("btn_open_gallery"),
             contentAlignment = Alignment.Center,
@@ -1282,18 +1406,29 @@ private fun BottomShutterDeck(
                     imageVector = Icons.Filled.PhotoLibrary,
                     contentDescription = stringResource(R.string.cd_open_gallery),
                     tint = Color.White,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(23.dp),
                 )
             }
         }
 
-        // Tactile Snapchat-Inspired Amber/White Shutter Button
+        // Elegant Sculpted Dual-Ring Shutter Button
         Box(
             modifier = Modifier
-                .size(80.dp)
+                .size(82.dp)
                 .scale(shutterScale)
                 .clip(CircleShape)
-                .border(4.dp, if (isTimerRunning) SnapCoral else SunburstAmber, CircleShape)
+                .background(Color(0x40000000))
+                .border(
+                    width = 3.5.dp,
+                    brush = Brush.sweepGradient(
+                        colors = if (isTimerRunning) {
+                            listOf(SnapCoral, Color(0xFFFF9A9E), SnapCoral)
+                        } else {
+                            listOf(SunburstAmber, RoseHighlight, Color.White, SunburstAmber)
+                        },
+                    ),
+                    shape = CircleShape,
+                )
                 .padding(6.dp)
                 .clip(CircleShape)
                 .background(
@@ -1317,8 +1452,8 @@ private fun BottomShutterDeck(
                 Icon(
                     imageVector = Icons.Filled.LocationOn,
                     contentDescription = stringResource(R.string.cd_shutter),
-                    tint = if (isTimerRunning) Color.White else ObsidianBlack.copy(alpha = 0.22f),
-                    modifier = Modifier.size(24.dp),
+                    tint = if (isTimerRunning) Color.White else ObsidianBlack.copy(alpha = 0.20f),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
@@ -1329,15 +1464,15 @@ private fun BottomShutterDeck(
             modifier = Modifier
                 .size(54.dp)
                 .clip(CircleShape)
-                .background(ObsidianSurfaceElevated)
-                .border(1.5.dp, GlassBorder, CircleShape)
+                .background(Color(0xA8111824))
+                .border(1.5.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                 .testTag("btn_flip_camera"),
         ) {
             Icon(
                 imageVector = Icons.Filled.Cameraswitch,
                 contentDescription = stringResource(R.string.cd_flip_camera),
                 tint = Color.White,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(25.dp),
             )
         }
     }

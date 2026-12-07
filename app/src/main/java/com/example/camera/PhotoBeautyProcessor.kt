@@ -42,10 +42,14 @@ object PhotoBeautyProcessor {
         val isIdentity = filter == CameraFilter.NORMAL &&
             params.smooth <= 0.005f &&
             params.whiten <= 0.005f &&
+            params.dewySheen <= 0.005f &&
             params.faceSlim <= 0.005f &&
             params.eyeEnlarge <= 0.005f &&
             params.lipTint <= 0.005f &&
+            params.blush <= 0.005f &&
             params.glow <= 0.005f &&
+            params.clarity <= 0.005f &&
+            params.sepia <= 0.005f &&
             abs(params.brightness) <= 0.005f &&
             params.shadowLift <= 0.005f &&
             params.skinRosy <= 0.005f
@@ -70,20 +74,20 @@ object PhotoBeautyProcessor {
         }
 
         // 1B. Apply painterly Oil Paint brushstroke pass when Oil Paint lens is active
-        val srcPixels = if (params.oilPaint > 0.01f) {
+        val workPixels = if (params.oilPaint > 0.01f) {
             applyOilPaintEffect(warpedPixels, w, h, params.oilPaint)
         } else {
             warpedPixels
         }
 
-        // Build soft blur layer from warped bitmap for bilateral smoothing & Orton bloom
-        val needBlur = params.smooth > 0.01f || params.glow > 0.01f
+        // Build soft blur layer from warped bitmap for bilateral smoothing, clarity & Orton bloom
+        val needBlur = params.smooth > 0.01f || params.glow > 0.01f || params.clarity > 0.01f
         val blurPixels = if (needBlur) {
-            val warpedBmp = if (srcPixels === rawPixels) {
+            val warpedBmp = if (workPixels === rawPixels) {
                 source
             } else {
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-                    setPixels(srcPixels, 0, w, 0, 0, w, h)
+                    setPixels(workPixels, 0, w, 0, 0, w, h)
                 }
             }
             val blurred = createFastSoftBlurPixels(warpedBmp, w, h)
@@ -93,23 +97,28 @@ object PhotoBeautyProcessor {
             null
         }
 
-        val outPixels = IntArray(pixelCount)
         val uSmooth = params.smooth
         val uWhiten = params.whiten
+        val uDewy = params.dewySheen
         val uLipTint = params.lipTint
         val lipR = params.lipR
         val lipG = params.lipG
         val lipB = params.lipB
         val uBlush = params.blush
+        val blushRCol = params.blushR
+        val blushGCol = params.blushG
+        val blushBCol = params.blushB
         val uGlow = params.glow
         val uBright = params.brightness
         val uShadowLift = params.shadowLift
+        val uClarity = params.clarity
         val uContrast = params.contrast
         val uWarmth = params.warmth
         val uTint = params.tint
         val uVibrance = params.vibrance
         val uSkinRosy = params.skinRosy
         val uFade = params.fade
+        val uSepia = params.sepia
         val uGray = params.grayscale
         val inv255 = 1f / 255f
 
@@ -121,8 +130,10 @@ object PhotoBeautyProcessor {
         // Precompute face geometry in pixel coordinates for fast per-pixel checks
         val fcx = detectedFace.faceCenterX * wf
         val fcy = detectedFace.faceCenterY * hf
-        val invFaceRx = 1f / (detectedFace.faceWidth * wf * 0.68f).coerceAtLeast(8f)
-        val invFaceRy = 1f / (detectedFace.faceHeight * hf * 0.74f).coerceAtLeast(8f)
+        val faceWpx = (detectedFace.faceWidth * wf).coerceAtLeast(12f)
+        val faceHpx = (detectedFace.faceHeight * hf).coerceAtLeast(12f)
+        val invFaceRx = 1f / (faceWpx * 0.66f)
+        val invFaceRy = 1f / (faceHpx * 0.74f)
 
         val mcx = detectedFace.mouthCenterX * wf
         val mcy = detectedFace.mouthCenterY * hf
@@ -133,26 +144,46 @@ object PhotoBeautyProcessor {
         val lcy = detectedFace.leftCheekY * hf
         val rcx = detectedFace.rightCheekX * wf
         val rcy = detectedFace.rightCheekY * hf
-        val blushR = (detectedFace.faceWidth * wf * 0.24f).coerceAtLeast(8f)
+        val blushRad = (faceWpx * 0.25f).coerceAtLeast(8f)
 
         val lex = detectedFace.leftEyeX * wf
         val ley = detectedFace.leftEyeY * hf
         val rex = detectedFace.rightEyeX * wf
         val rey = detectedFace.rightEyeY * hf
-        val eyeSparkR = (detectedFace.faceWidth * wf * 0.11f).coerceAtLeast(4f)
+        val eyeSparkR = (faceWpx * 0.115f).coerceAtLeast(4f)
+
+        // Under-eye dark circle centers (top-left coordinates: Y increases downward)
+        val underLy = ley + faceHpx * 0.095f
+        val underRy = rey + faceHpx * 0.095f
+        val invUnderRx = 1f / (faceWpx * 0.22f).coerceAtLeast(6f)
+        val invUnderRy = 1f / (faceHpx * 0.085f).coerceAtLeast(4f)
+
+        // Korean Glass Skin specular dewy anchor points
+        val highLx = lcx * 0.66f + lex * 0.34f
+        val highLy = lcy * 0.66f + ley * 0.34f
+        val highRx = rcx * 0.66f + rex * 0.34f
+        val highRy = rcy * 0.66f + rey * 0.34f
+        val noseBridgeX = detectedFace.noseTipX * wf * 0.60f + (lex + rex) * 0.20f
+        val noseBridgeY = detectedFace.noseTipY * hf * 0.60f + (ley + rey) * 0.20f
+        val foreGlowX = detectedFace.foreheadX * wf * 0.68f + fcx * 0.32f
+        val foreGlowY = detectedFace.foreheadY * hf * 0.68f + fcy * 0.32f
+        val sheenR = (faceWpx * 0.22f).coerceAtLeast(6f)
+        val noseSheenR = (faceWpx * 0.11f).coerceAtLeast(4f)
+        val foreSheenR = (faceWpx * 0.24f).coerceAtLeast(6f)
 
         // Precompute bounding box for face-only ops so background pixels skip extra sqrt calls
-        val faceMinX = if (hasFace) (fcx - detectedFace.faceWidth * wf * 0.90f).toInt().coerceIn(0, w) else 0
-        val faceMaxX = if (hasFace) (fcx + detectedFace.faceWidth * wf * 0.90f).toInt().coerceIn(0, w) else 0
-        val faceMinY = if (hasFace) (fcy - detectedFace.faceHeight * hf * 0.90f).toInt().coerceIn(0, h) else 0
-        val faceMaxY = if (hasFace) (fcy + detectedFace.faceHeight * hf * 0.90f).toInt().coerceIn(0, h) else 0
+        val faceMinX = if (hasFace) (fcx - faceWpx * 0.90f).toInt().coerceIn(0, w) else 0
+        val faceMaxX = if (hasFace) (fcx + faceWpx * 0.90f).toInt().coerceIn(0, w) else 0
+        val faceMinY = if (hasFace) (fcy - faceHpx * 0.90f).toInt().coerceIn(0, h) else 0
+        val faceMaxY = if (hasFace) (fcy + faceHpx * 0.90f).toInt().coerceIn(0, h) else 0
 
+        // Process pixels IN-PLACE into workPixels to minimize memory allocations
         for (y in 0 until h) {
             val rowOffset = y * w
             val inFaceY = hasFace && y in faceMinY until faceMaxY
             for (x in 0 until w) {
                 val i = rowOffset + x
-                val px = srcPixels[i]
+                val px = workPixels[i]
                 val sr = ((px ushr 16) and 0xFF) * inv255
                 val sg = ((px ushr 8) and 0xFF) * inv255
                 val sb = (px and 0xFF) * inv255
@@ -162,12 +193,11 @@ object PhotoBeautyProcessor {
                 if (inFaceBox) {
                     val fdx = (x - fcx) * invFaceRx
                     val fdy = (y - fcy) * invFaceRy
-                    val fdLen = sqrt(fdx * fdx + fdy * fdy)
-                    faceMask = 1f - smoothstep(0.62f, 1.18f, fdLen)
+                    faceMask = 1f - smoothstep(0.60f, 1.18f, sqrt(fdx * fdx + fdy * fdy))
                 }
 
                 val skin = skinProbability(sr, sg, sb)
-                val effectiveSkin = clamp01(max(skin, skin * 0.55f + faceMask * 0.55f))
+                val effectiveSkin = clamp01(max(skin, skin * 0.58f + faceMask * 0.50f))
 
                 var r = sr
                 var g = sg
@@ -176,93 +206,151 @@ object PhotoBeautyProcessor {
                 var bg = sg
                 var bb = sb
 
-                // 2. Bilateral airbrush smoothing + non-skin micro-clarity
+                // 2. Frequency-separated texture-preserving bilateral smoothing + HD clarity
                 if (blurPixels != null) {
                     val bpx = blurPixels[i]
                     br = ((bpx ushr 16) and 0xFF) * inv255
                     bg = ((bpx ushr 8) and 0xFF) * inv255
                     bb = (bpx and 0xFF) * inv255
 
+                    val dr = sr - br
+                    val dg = sg - bg
+                    val db = sb - bb
+
                     if (uSmooth > 0.01f) {
-                        val dr = sr - br
-                        val dg = sg - bg
-                        val db = sb - bb
                         val distSq = dr * dr + dg * dg + db * db
-                        val edgeWeight = 1f / (1f + distSq * 36f)
-                        val smoothMix = (uSmooth * (0.28f + 0.72f * effectiveSkin) * edgeWeight).coerceIn(0f, 0.94f)
+                        val edgeWeight = 1f / (1f + distSq * 42f)
+                        val smoothMix = (uSmooth * (0.20f + 0.72f * effectiveSkin) * edgeWeight).coerceIn(0f, 0.86f)
                         r = sr + (br - sr) * smoothMix
                         g = sg + (bg - sg) * smoothMix
                         b = sb + (bb - sb) * smoothMix
 
-                        val crisp = (1f - effectiveSkin) * uSmooth * 0.20f
+                        // Re-inject clamped natural micro-texture so skin stays authentic (no plastic look)
+                        val texScale = 0.26f * effectiveSkin * smoothMix
+                        r = clamp01(r + dr.coerceIn(-0.028f, 0.028f) * texScale)
+                        g = clamp01(g + dg.coerceIn(-0.028f, 0.028f) * texScale)
+                        b = clamp01(b + db.coerceIn(-0.028f, 0.028f) * texScale)
+
+                        val crisp = (1f - effectiveSkin) * uSmooth * 0.24f
                         if (crisp > 0.005f) {
                             r = clamp01(r + dr * crisp)
                             g = clamp01(g + dg * crisp)
                             b = clamp01(b + db * crisp)
                         }
                     }
+
+                    if (uClarity > 0.01f) {
+                        val clarityGuard = (0.28f + 0.72f * (1f - effectiveSkin)) * uClarity * 0.85f
+                        r = clamp01(r + dr * clarityGuard)
+                        g = clamp01(g + dg * clarityGuard)
+                        b = clamp01(b + db * clarityGuard)
+                    }
                 }
 
-                // 3. Porcelain Skin Whitening & Fairness (gamma lift preserving jet-dark lashes/hair)
+                // 3. Luminous Skin Clarity + Face-Aware Adaptive Exposure
+                val lum0 = 0.299f * r + 0.587f * g + 0.114f * b
                 if (uWhiten > 0.01f) {
-                    val lum0 = 0.299f * r + 0.587f * g + 0.114f * b
-                    val nonHairMask = smoothstep(0.10f, 0.28f, lum0)
-                    val whitenMask = clamp01(effectiveSkin * 0.85f + faceMask * 0.45f) * nonHairMask
+                    val nonHairMask = smoothstep(0.11f, 0.28f, lum0)
+                    val whitenMask = clamp01(effectiveSkin * 0.84f + faceMask * 0.42f) * nonHairMask
                     if (whitenMask > 0.005f) {
-                        val wPower = 1f - uWhiten * 0.42f * whitenMask
-                        var fr = clamp01(max(r, 0.0001f).pow(wPower) + 0.048f * uWhiten * whitenMask)
-                        var fg = clamp01(max(g, 0.0001f).pow(wPower) + 0.036f * uWhiten * whitenMask)
-                        var fb = clamp01(max(b, 0.0001f).pow(wPower) + 0.054f * uWhiten * whitenMask)
+                        val wPower = 1f - uWhiten * 0.36f * whitenMask
+                        var fr = clamp01(max(r, 0.0001f).pow(wPower) + 0.036f * uWhiten * whitenMask)
+                        var fg = clamp01(max(g, 0.0001f).pow(wPower) + 0.028f * uWhiten * whitenMask)
+                        var fb = clamp01(max(b, 0.0001f).pow(wPower) + 0.040f * uWhiten * whitenMask)
                         val fairLum = 0.299f * fr + 0.587f * fg + 0.114f * fb
-                        val desat = uWhiten * 0.14f * whitenMask
+                        val desat = uWhiten * 0.09f * whitenMask
                         fr += (fairLum - fr) * desat
                         fg += (fairLum - fg) * desat
                         fb += (fairLum - fb) * desat
-                        val mixW = clamp01(whitenMask * 0.95f)
+                        val mixW = clamp01(whitenMask * 0.92f)
                         r += (fr - r) * mixW
                         g += (fg - g) * mixW
                         b += (fb - b) * mixW
                     }
                 }
 
-                // 4. Under-eye shadow lift
-                if (uShadowLift > 0.001f) {
-                    val liftScale = uShadowLift * (0.65f + 0.45f * effectiveSkin) * 1.95f
+                if (inFaceBox && (uBright > 0.005f || uShadowLift > 0.005f)) {
+                    val curLum = 0.299f * r + 0.587f * g + 0.114f * b
+                    val adaptiveFill = (1f - curLum) * (1f - curLum) * faceMask
+                    val fillAmt = (uBright * 0.70f + uShadowLift * 0.35f).coerceIn(0f, 0.32f)
+                    if (adaptiveFill * fillAmt > 0.001f) {
+                        r = clamp01(r + 1.02f * adaptiveFill * fillAmt)
+                        g = clamp01(g + 1.00f * adaptiveFill * fillAmt)
+                        b = clamp01(b + 0.98f * adaptiveFill * fillAmt)
+                    }
+                }
+
+                // 4. Global shadow lift + targeted under-eye dark-circle reduction
+                if (uShadowLift > 0.005f) {
+                    val liftScale = uShadowLift * (0.55f + 0.45f * effectiveSkin) * 1.65f
                     r = clamp01(r + r * (1f - r) * (1f - r) * liftScale)
                     g = clamp01(g + g * (1f - g) * (1f - g) * liftScale)
                     b = clamp01(b + b * (1f - b) * (1f - b) * liftScale)
+
+                    if (inFaceBox) {
+                        val uLx = (x - lex) * invUnderRx
+                        val uLy = (y - underLy) * invUnderRy
+                        val uRx = (x - rex) * invUnderRx
+                        val uRy = (y - underRy) * invUnderRy
+                        val mL = 1f - smoothstep(0f, 1f, sqrt(uLx * uLx + uLy * uLy))
+                        val mR = 1f - smoothstep(0f, 1f, sqrt(uRx * uRx + uRy * uRy))
+                        val underEyeMask = clamp01((mL * mL + mR * mR) * effectiveSkin)
+                        if (underEyeMask > 0.005f) {
+                            val curL = 0.299f * r + 0.587f * g + 0.114f * b
+                            val darkWeight = 1f - smoothstep(0.35f, 0.78f, curL)
+                            val cScale = uShadowLift * underEyeMask * (0.45f + 0.55f * darkWeight)
+                            r = clamp01(r + 0.16f * cScale)
+                            g = clamp01(g + 0.135f * cScale)
+                            b = clamp01(b + 0.115f * cScale)
+                        }
+                    }
                 }
 
-                // 5. Soft exposure brightness & rosy skin radiance
+                // 5. Soft exposure brightness & rosy radiance
                 if (abs(uBright) > 0.001f) {
-                    val bf = uBright * (0.72f + 0.40f * effectiveSkin)
-                    r = clamp01(r + bf * (1f - r * 0.35f))
-                    g = clamp01(g + bf * (1f - g * 0.35f))
-                    b = clamp01(b + bf * (1f - b * 0.35f))
+                    val bf = uBright * (0.68f + 0.42f * effectiveSkin)
+                    r = clamp01(r + bf * (1f - r * 0.42f))
+                    g = clamp01(g + bf * (1f - g * 0.42f))
+                    b = clamp01(b + bf * (1f - b * 0.42f))
                 }
                 if (uSkinRosy > 0.001f && effectiveSkin > 0.005f) {
                     val factor = uSkinRosy * effectiveSkin
-                    r = clamp01(r + 0.090f * factor)
-                    g = clamp01(g + 0.022f * factor)
-                    b = clamp01(b + 0.030f * factor)
+                    r = clamp01(r + 0.075f * factor)
+                    g = clamp01(g + 0.020f * factor)
+                    b = clamp01(b + 0.028f * factor)
                 }
 
-                // 6. Face Makeup inside detected face ROI: Lip Tint, Cheek Blush & Eye Sparkle
+                // 6. Korean Glass Dewy Sheen + Face Makeup (Lip Tint, Custom Cheek Blush, Eye Enhance)
                 if (inFaceBox) {
+                    if (uDewy > 0.01f && effectiveSkin > 0.02f) {
+                        val gL = 1f - smoothstep(0f, sheenR, sqrt((x - highLx) * (x - highLx) + (y - highLy) * (y - highLy)))
+                        val gR = 1f - smoothstep(0f, sheenR, sqrt((x - highRx) * (x - highRx) + (y - highRy) * (y - highRy)))
+                        val gN = 1f - smoothstep(0f, noseSheenR, sqrt((x - noseBridgeX) * (x - noseBridgeX) + (y - noseBridgeY) * (y - noseBridgeY)))
+                        val gF = 1f - smoothstep(0f, foreSheenR, sqrt((x - foreGlowX) * (x - foreGlowX) + (y - foreGlowY) * (y - foreGlowY)))
+                        val dewyMask = clamp01((gL * gL + gR * gR) * 0.85f + gN * gN * 0.55f + gF * gF * 0.45f)
+                        if (dewyMask > 0.005f) {
+                            val specTone = smoothstep(0.28f, 0.78f, 0.299f * r + 0.587f * g + 0.114f * b)
+                            val pAmt = (0.14f * uDewy * dewyMask * effectiveSkin * (0.45f + 0.55f * specTone)).coerceIn(0f, 0.24f)
+                            r = 1f - (1f - r) * (1f - pAmt)
+                            g = 1f - (1f - g) * (1f - pAmt * 0.96f)
+                            b = 1f - (1f - b) * (1f - pAmt * 0.95f)
+                        }
+                    }
+
                     if (uLipTint > 0.01f) {
                         val ldx = (x - mcx) * invMouthRx
                         val ldy = (y - mcy) * invMouthRy
                         val lipDist = sqrt(ldx * ldx + ldy * ldy)
-                        if (lipDist < 1.05f) {
-                            val lipEllipse = 1f - smoothstep(0.52f, 1.05f, lipDist)
+                        if (lipDist < 1.04f) {
+                            val lipEllipse = 1f - smoothstep(0.50f, 1.04f, lipDist)
                             val lipLum = 0.299f * r + 0.587f * g + 0.114f * b
                             val lipSat = max(r, max(g, b)) - min(r, min(g, b))
                             val notTeeth = 1f - smoothstep(0.68f, 0.85f, lipLum) * (1f - smoothstep(0.06f, 0.18f, lipSat))
-                            val lipMask = clamp01(lipEllipse * notTeeth * uLipTint * 0.72f).coerceAtMost(0.78f)
-                            val gloss = smoothstep(0.65f, 0.15f, lipDist) * 0.08f * uLipTint
-                            val tr = clamp01((r * lipR * 1.45f) * 0.62f + lipR * 0.38f + gloss)
-                            val tg = clamp01((g * lipG * 1.45f) * 0.62f + lipG * 0.38f + gloss)
-                            val tb = clamp01((b * lipB * 1.45f) * 0.62f + lipB * 0.38f + gloss)
+                            val lipMask = clamp01(lipEllipse * notTeeth * uLipTint * 0.68f).coerceAtMost(0.75f)
+                            val gloss = smoothstep(0.62f, 0.15f, lipDist) * (0.07f + 0.05f * uDewy) * uLipTint
+                            val tr = clamp01((r * lipR * 1.42f) * 0.66f + lipR * 0.34f + gloss)
+                            val tg = clamp01((g * lipG * 1.42f) * 0.66f + lipG * 0.34f + gloss)
+                            val tb = clamp01((b * lipB * 1.42f) * 0.66f + lipB * 0.34f + gloss)
                             r += (tr - r) * lipMask
                             g += (tg - g) * lipMask
                             b += (tb - b) * lipMask
@@ -272,24 +360,24 @@ object PhotoBeautyProcessor {
                     if (uBlush > 0.01f) {
                         val dL = sqrt((x - lcx) * (x - lcx) + (y - lcy) * (y - lcy))
                         val dR = sqrt((x - rcx) * (x - rcx) + (y - rcy) * (y - rcy))
-                        val bL = 1f - smoothstep(0f, blushR, dL)
-                        val bR = 1f - smoothstep(0f, blushR, dR)
-                        val blushMask = ((bL * bL + bR * bR) * uBlush * 0.38f * effectiveSkin).coerceIn(0f, 0.42f)
+                        val bL = 1f - smoothstep(0f, blushRad, dL)
+                        val bR = 1f - smoothstep(0f, blushRad, dR)
+                        val blushMask = ((bL * bL + bR * bR) * uBlush * 0.36f * effectiveSkin).coerceIn(0f, 0.40f)
                         if (blushMask > 0.002f) {
-                            r = clamp01(r + (1.0f - r) * 0.45f * blushMask)
-                            g = clamp01(g + (0.48f - g) * 0.45f * blushMask)
-                            b = clamp01(b + (0.60f - b) * 0.45f * blushMask)
+                            r = clamp01(r + (blushRCol - r) * 0.44f * blushMask)
+                            g = clamp01(g + (blushGCol - g) * 0.44f * blushMask)
+                            b = clamp01(b + (blushBCol - b) * 0.44f * blushMask)
                         }
                     }
 
-                    if (params.eyeEnlarge > 0.01f || uWhiten > 0.05f) {
+                    if (params.eyeEnlarge > 0.01f || uDewy > 0.10f) {
                         val eL = 1f - smoothstep(0f, eyeSparkR, sqrt((x - lex) * (x - lex) + (y - ley) * (y - ley)))
                         val eR = 1f - smoothstep(0f, eyeSparkR, sqrt((x - rex) * (x - rex) + (y - rey) * (y - rey)))
-                        val eyeMask = clamp01(eL + eR) * 0.45f
+                        val eyeMask = (clamp01(eL + eR) * (0.25f + 0.45f * params.eyeEnlarge)).coerceAtMost(0.55f)
                         if (eyeMask > 0.005f) {
-                            val er = clamp01((r - 0.45f) * 1.18f + 0.47f)
-                            val eg = clamp01((g - 0.45f) * 1.18f + 0.47f)
-                            val eb = clamp01((b - 0.45f) * 1.18f + 0.47f)
+                            val er = clamp01((r - 0.44f) * 1.22f + 0.47f)
+                            val eg = clamp01((g - 0.44f) * 1.22f + 0.47f)
+                            val eb = clamp01((b - 0.44f) * 1.22f + 0.47f)
                             r += (er - r) * eyeMask
                             g += (eg - g) * eyeMask
                             b += (eb - b) * eyeMask
@@ -297,12 +385,12 @@ object PhotoBeautyProcessor {
                     }
                 }
 
-                // 7. Dreamy Orton Highlight Bloom
+                // 7. Soft Portrait Light / Orton Highlight Glow
                 if (uGlow > 0.01f) {
-                    val glowScale = uGlow * 0.62f
-                    val bloomR = (max(br - 0.30f, 0f) * 1.40f * glowScale).coerceIn(0f, 0.55f)
-                    val bloomG = (max(bg - 0.30f, 0f) * 1.40f * glowScale).coerceIn(0f, 0.55f)
-                    val bloomB = (max(bb - 0.30f, 0f) * 1.40f * glowScale).coerceIn(0f, 0.55f)
+                    val glowScale = uGlow * 0.55f
+                    val bloomR = (max(br - 0.32f, 0f) * 1.35f * glowScale).coerceIn(0f, 0.48f)
+                    val bloomG = (max(bg - 0.32f, 0f) * 1.35f * glowScale).coerceIn(0f, 0.48f)
+                    val bloomB = (max(bb - 0.32f, 0f) * 1.35f * glowScale).coerceIn(0f, 0.48f)
                     r = 1f - (1f - r) * (1f - bloomR)
                     g = 1f - (1f - g) * (1f - bloomG)
                     b = 1f - (1f - b) * (1f - bloomB)
@@ -310,23 +398,23 @@ object PhotoBeautyProcessor {
 
                 // 8. Temperature, tint & skin-protecting vibrance
                 if (abs(uWarmth) > 0.001f || abs(uTint) > 0.001f) {
-                    r = clamp01(r + uWarmth * 0.13f + uTint * 0.075f)
-                    g = clamp01(g + uWarmth * 0.025f - uTint * 0.045f)
-                    b = clamp01(b - uWarmth * 0.12f + uTint * 0.055f)
+                    r = clamp01(r + uWarmth * 0.12f + uTint * 0.07f)
+                    g = clamp01(g + uWarmth * 0.022f - uTint * 0.042f)
+                    b = clamp01(b - uWarmth * 0.11f + uTint * 0.052f)
                 }
                 if (abs(uVibrance) > 0.001f) {
                     val lum = 0.299f * r + 0.587f * g + 0.114f * b
                     val maxC = max(r, max(g, b))
                     val minC = min(r, min(g, b))
                     val curSat = maxC - minC
-                    val skinGuard = 1f - effectiveSkin * 0.60f
-                    val boost = 1f + uVibrance * (1f - curSat * 0.75f) * skinGuard
+                    val skinGuard = 1f - effectiveSkin * 0.58f
+                    val boost = 1f + uVibrance * (1f - curSat * 0.72f) * skinGuard
                     r = clamp01(lum + (r - lum) * boost)
                     g = clamp01(lum + (g - lum) * boost)
                     b = clamp01(lum + (b - lum) * boost)
                 }
 
-                // 9. Portrait contrast, creamy fade & Leica B&W
+                // 9. Portrait contrast, creamy fade, vintage sepia & Leica B&W
                 if (abs(uContrast - 1f) > 0.001f) {
                     r = clamp01((r - 0.5f) * uContrast + 0.5f)
                     g = clamp01((g - 0.5f) * uContrast + 0.5f)
@@ -338,6 +426,14 @@ object PhotoBeautyProcessor {
                     g = clamp01(g * keep + uFade * 0.94f)
                     b = clamp01(b * keep + uFade * 0.98f)
                 }
+                if (uSepia > 0.01f) {
+                    val sepR = clamp01(0.393f * r + 0.769f * g + 0.189f * b)
+                    val sepG = clamp01(0.349f * r + 0.686f * g + 0.168f * b)
+                    val sepB = clamp01(0.272f * r + 0.534f * g + 0.131f * b)
+                    r += (sepR - r) * uSepia
+                    g += (sepG - g) * uSepia
+                    b += (sepB - b) * uSepia
+                }
                 if (uGray > 0.01f) {
                     val mono = clamp01(0.36f * r + 0.52f * g + 0.12f * b)
                     r += (mono - r) * uGray
@@ -348,11 +444,11 @@ object PhotoBeautyProcessor {
                 val ir = (r * 255f + 0.5f).toInt().coerceIn(0, 255)
                 val ig = (g * 255f + 0.5f).toInt().coerceIn(0, 255)
                 val ib = (b * 255f + 0.5f).toInt().coerceIn(0, 255)
-                outPixels[i] = (0xFF shl 24) or (ir shl 16) or (ig shl 8) or ib
+                workPixels[i] = (0xFF shl 24) or (ir shl 16) or (ig shl 8) or ib
             }
         }
 
-        output.setPixels(outPixels, 0, w, 0, 0, w, h)
+        output.setPixels(workPixels, 0, w, 0, 0, w, h)
 
         val canvas = Canvas(output)
 

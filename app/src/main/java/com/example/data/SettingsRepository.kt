@@ -26,9 +26,9 @@ private val Context.geoSnapDataStore: DataStore<Preferences> by preferencesDataS
 
 data class PersistedCameraSettings(
     val stampConfig: StampConfig = StampConfig(),
-    val selectedFilter: CameraFilter = CameraFilter.PORCELAIN_DOLL,
+    val selectedFilter: CameraFilter = CameraFilter.KOREAN_GLASS,
     val beautySettings: BeautySettings = BeautySettings(),
-    val aspectRatio: AspectRatioMode = AspectRatioMode.RATIO_4_3,
+    val aspectRatio: AspectRatioMode = AspectRatioMode.RATIO_16_9,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
 )
@@ -50,10 +50,13 @@ class SettingsRepository(private val context: Context) {
         val SELECTED_FILTER = stringPreferencesKey("selected_filter")
         val BEAUTY_ENABLED = booleanPreferencesKey("beauty_enabled")
         val BEAUTY_SMOOTHNESS = floatPreferencesKey("beauty_smoothness")
-        val BEAUTY_FAIRNESS = floatPreferencesKey("beauty_fairness")
-        val BEAUTY_FACE_SLIM = floatPreferencesKey("beauty_face_slim")
-        val BEAUTY_EYE_ENLARGE = floatPreferencesKey("beauty_eye_enlarge")
+        val BEAUTY_GLOW = floatPreferencesKey("beauty_glow")
+        val BEAUTY_BRIGHTNESS = floatPreferencesKey("beauty_brightness")
+        val BEAUTY_SHADOW_CORRECTION = floatPreferencesKey("beauty_shadow_correction")
         val BEAUTY_LIP_TINT = floatPreferencesKey("beauty_lip_tint")
+        val BEAUTY_BLUSH = floatPreferencesKey("beauty_blush")
+        val BEAUTY_EYE_ENHANCE = floatPreferencesKey("beauty_eye_enhance")
+        val BEAUTY_FACE_RESHAPE = floatPreferencesKey("beauty_face_reshape")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
         val FLASH_MODE = stringPreferencesKey("flash_mode")
         val TIMER_OPTION = stringPreferencesKey("timer_option")
@@ -71,10 +74,10 @@ class SettingsRepository(private val context: Context) {
             ?: SnapFrameStyle.NONE
         val filter = prefs[Keys.SELECTED_FILTER]
             ?.let { name -> CameraFilter.entries.firstOrNull { it.name == name } }
-            ?: CameraFilter.PORCELAIN_DOLL
+            ?: CameraFilter.KOREAN_GLASS
         val aspectRatio = prefs[Keys.ASPECT_RATIO]
             ?.let { name -> AspectRatioMode.entries.firstOrNull { it.name == name } }
-            ?: AspectRatioMode.RATIO_4_3
+            ?: AspectRatioMode.RATIO_16_9
         val flashMode = prefs[Keys.FLASH_MODE]
             ?.let { name -> FlashModeOption.entries.firstOrNull { it.name == name } }
             ?: FlashModeOption.OFF
@@ -86,10 +89,13 @@ class SettingsRepository(private val context: Context) {
         val beautySettings = BeautySettings(
             enabled = prefs[Keys.BEAUTY_ENABLED] ?: defaultBeauty.enabled,
             smoothness = (prefs[Keys.BEAUTY_SMOOTHNESS] ?: defaultBeauty.smoothness).coerceIn(0f, 1f),
-            fairness = (prefs[Keys.BEAUTY_FAIRNESS] ?: defaultBeauty.fairness).coerceIn(0f, 1f),
-            faceSlim = (prefs[Keys.BEAUTY_FACE_SLIM] ?: defaultBeauty.faceSlim).coerceIn(0f, 1f),
-            eyeEnlarge = (prefs[Keys.BEAUTY_EYE_ENLARGE] ?: defaultBeauty.eyeEnlarge).coerceIn(0f, 1f),
+            glow = (prefs[Keys.BEAUTY_GLOW] ?: defaultBeauty.glow).coerceIn(0f, 1f),
+            brightness = (prefs[Keys.BEAUTY_BRIGHTNESS] ?: defaultBeauty.brightness).coerceIn(0f, 1f),
+            shadowCorrection = (prefs[Keys.BEAUTY_SHADOW_CORRECTION] ?: defaultBeauty.shadowCorrection).coerceIn(0f, 1f),
             lipTint = (prefs[Keys.BEAUTY_LIP_TINT] ?: defaultBeauty.lipTint).coerceIn(0f, 1f),
+            blush = (prefs[Keys.BEAUTY_BLUSH] ?: defaultBeauty.blush).coerceIn(0f, 1f),
+            eyeEnhance = (prefs[Keys.BEAUTY_EYE_ENHANCE] ?: defaultBeauty.eyeEnhance).coerceIn(0f, 1f),
+            faceReshape = (prefs[Keys.BEAUTY_FACE_RESHAPE] ?: defaultBeauty.faceReshape).coerceIn(0f, 1f),
         )
 
         PersistedCameraSettings(
@@ -138,10 +144,13 @@ class SettingsRepository(private val context: Context) {
         context.geoSnapDataStore.edit { prefs ->
             prefs[Keys.BEAUTY_ENABLED] = beauty.enabled
             prefs[Keys.BEAUTY_SMOOTHNESS] = beauty.smoothness.coerceIn(0f, 1f)
-            prefs[Keys.BEAUTY_FAIRNESS] = beauty.fairness.coerceIn(0f, 1f)
-            prefs[Keys.BEAUTY_FACE_SLIM] = beauty.faceSlim.coerceIn(0f, 1f)
-            prefs[Keys.BEAUTY_EYE_ENLARGE] = beauty.eyeEnlarge.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_GLOW] = beauty.glow.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_BRIGHTNESS] = beauty.brightness.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_SHADOW_CORRECTION] = beauty.shadowCorrection.coerceIn(0f, 1f)
             prefs[Keys.BEAUTY_LIP_TINT] = beauty.lipTint.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_BLUSH] = beauty.blush.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_EYE_ENHANCE] = beauty.eyeEnhance.coerceIn(0f, 1f)
+            prefs[Keys.BEAUTY_FACE_RESHAPE] = beauty.faceReshape.coerceIn(0f, 1f)
         }
     }
 

@@ -29,66 +29,117 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Combined real-time parameters fed into both the OpenGL ES 2.0 GPU shader
- * and the high-res captured photo processor for 1:1 WYSIWYG Snapchat-level face transformation.
+ * and the high-res captured photo processor for 1:1 WYSIWYG Korean Glass Skin & Snapchat-grade
+ * AI beauty retouching.
  */
 data class ActiveShaderParams(
-    val smooth: Float = 0.68f,
-    val whiten: Float = 0.52f,
-    val faceSlim: Float = 0.45f,
-    val eyeEnlarge: Float = 0.35f,
-    val noseSlim: Float = 0.25f,
-    val lipTint: Float = 0.42f,
-    val lipR: Float = 0.92f,
-    val lipG: Float = 0.26f,
-    val lipB: Float = 0.40f,
+    val smooth: Float = 0.52f,
+    val whiten: Float = 0.36f,
+    val dewySheen: Float = 0.48f,
+    val faceSlim: Float = 0.26f,
+    val eyeEnlarge: Float = 0.32f,
+    val noseSlim: Float = 0.18f,
+    val lipTint: Float = 0.34f,
+    val lipR: Float = 0.94f,
+    val lipG: Float = 0.36f,
+    val lipB: Float = 0.48f,
     val blush: Float = 0.30f,
-    val glow: Float = 0.24f,
-    val brightness: Float = 0.06f,
-    val shadowLift: Float = 0.18f,
+    val blushR: Float = 1.00f,
+    val blushG: Float = 0.52f,
+    val blushB: Float = 0.62f,
+    val glow: Float = 0.34f,
+    val brightness: Float = 0.07f,
+    val shadowLift: Float = 0.30f,
+    val clarity: Float = 0.06f,
     val contrast: Float = 1.04f,
-    val warmth: Float = 0f,
-    val tint: Float = 0.06f,
-    val vibrance: Float = 0.06f,
-    val skinRosy: Float = 0.20f,
+    val warmth: Float = 0.01f,
+    val tint: Float = 0.07f,
+    val vibrance: Float = 0.08f,
+    val skinRosy: Float = 0.22f,
     val fade: Float = 0.02f,
+    val sepia: Float = 0f,
     val grayscale: Float = 0f,
     val oilPaint: Float = 0f,
-    val vignette: Float = 0.05f,
+    val vignette: Float = 0.04f,
     val sunFlare: Float = 0f,
 ) {
+    fun lerpToward(target: ActiveShaderParams, alpha: Float): ActiveShaderParams {
+        fun f(a: Float, b: Float) = a + (b - a) * alpha
+        return ActiveShaderParams(
+            smooth = f(smooth, target.smooth),
+            whiten = f(whiten, target.whiten),
+            dewySheen = f(dewySheen, target.dewySheen),
+            faceSlim = f(faceSlim, target.faceSlim),
+            eyeEnlarge = f(eyeEnlarge, target.eyeEnlarge),
+            noseSlim = f(noseSlim, target.noseSlim),
+            lipTint = f(lipTint, target.lipTint),
+            lipR = f(lipR, target.lipR),
+            lipG = f(lipG, target.lipG),
+            lipB = f(lipB, target.lipB),
+            blush = f(blush, target.blush),
+            blushR = f(blushR, target.blushR),
+            blushG = f(blushG, target.blushG),
+            blushB = f(blushB, target.blushB),
+            glow = f(glow, target.glow),
+            brightness = f(brightness, target.brightness),
+            shadowLift = f(shadowLift, target.shadowLift),
+            clarity = f(clarity, target.clarity),
+            contrast = f(contrast, target.contrast),
+            warmth = f(warmth, target.warmth),
+            tint = f(tint, target.tint),
+            vibrance = f(vibrance, target.vibrance),
+            skinRosy = f(skinRosy, target.skinRosy),
+            fade = f(fade, target.fade),
+            sepia = f(sepia, target.sepia),
+            grayscale = f(grayscale, target.grayscale),
+            oilPaint = f(oilPaint, target.oilPaint),
+            vignette = f(vignette, target.vignette),
+            sunFlare = f(sunFlare, target.sunFlare),
+        )
+    }
+
     companion object {
         fun from(filter: CameraFilter, beauty: BeautySettings): ActiveShaderParams {
             val look = filter.look
             val uSmooth = beauty.activeSmoothness
-            val uFair = beauty.activeFairness
-            val uSlim = beauty.activeFaceSlim
-            val uEye = beauty.activeEyeEnlarge
+            val uGlow = beauty.activeGlow
+            val uBright = beauty.activeBrightness
+            val uShadow = beauty.activeShadowCorrection
             val uLip = beauty.activeLipTint
+            val uBlush = beauty.activeBlush
+            val uEye = beauty.activeEyeEnhance
+            val uReshape = beauty.activeFaceReshape
 
             return ActiveShaderParams(
-                smooth = (uSmooth * 0.72f + look.smoothBoost).coerceIn(0f, 1.0f),
-                whiten = (uFair * 0.72f + look.whitenBoost).coerceIn(0f, 1.0f),
-                faceSlim = (uSlim * 0.65f + look.slimBoost).coerceIn(0f, 1.0f),
-                eyeEnlarge = (uEye * 0.65f + look.eyeBoost).coerceIn(0f, 1.0f),
-                noseSlim = (uSlim * 0.40f + look.noseSlim).coerceIn(0f, 0.85f),
-                lipTint = (uLip * 0.62f + look.lipTintBoost).coerceIn(0f, 0.95f),
+                smooth = (uSmooth * 0.68f + look.smoothBoost).coerceIn(0f, 0.92f),
+                whiten = (uBright * 0.56f + look.whitenBoost).coerceIn(0f, 0.88f),
+                dewySheen = (uGlow * 0.58f + look.dewySheen).coerceIn(0f, 0.90f),
+                faceSlim = (uReshape * 0.62f + look.slimBoost).coerceIn(0f, 0.90f),
+                eyeEnlarge = (uEye * 0.60f + look.eyeBoost).coerceIn(0f, 0.90f),
+                noseSlim = (uReshape * 0.34f + look.noseSlim).coerceIn(0f, 0.72f),
+                lipTint = (uLip * 0.62f + look.lipTintBoost).coerceIn(0f, 0.90f),
                 lipR = look.lipR,
                 lipG = look.lipG,
                 lipB = look.lipB,
-                blush = (uLip * 0.45f + look.blushBoost).coerceIn(0f, 0.80f),
-                glow = (uFair * 0.26f + look.glowStrength).coerceIn(0f, 0.75f),
-                brightness = (uFair * 0.10f + look.brightness).coerceIn(-0.12f, 0.26f),
-                shadowLift = (uFair * 0.24f + look.shadowLift).coerceIn(0f, 0.50f),
+                blush = (uBlush * 0.62f + look.blushBoost).coerceIn(0f, 0.85f),
+                blushR = look.blushR,
+                blushG = look.blushG,
+                blushB = look.blushB,
+                glow = (uGlow * 0.52f + look.glowStrength).coerceIn(0f, 0.78f),
+                brightness = (uBright * 0.14f + look.brightness).coerceIn(-0.10f, 0.24f),
+                shadowLift = (uShadow * 0.44f + look.shadowLift).coerceIn(0f, 0.62f),
+                clarity = look.clarity.coerceIn(0f, 0.48f),
                 contrast = look.contrast.coerceIn(0.88f, 1.30f),
-                warmth = look.warmth.coerceIn(-0.30f, 0.35f),
-                tint = (look.tint + uLip * 0.05f).coerceIn(-0.15f, 0.26f),
-                vibrance = look.vibrance.coerceIn(-0.30f, 0.40f),
-                skinRosy = (look.skinRosy + uFair * 0.18f + uLip * 0.12f).coerceIn(0f, 0.65f),
+                warmth = look.warmth.coerceIn(-0.30f, 0.36f),
+                tint = (look.tint + uBlush * 0.03f).coerceIn(-0.15f, 0.26f),
+                vibrance = look.vibrance.coerceIn(-0.30f, 0.42f),
+                skinRosy = (look.skinRosy + uGlow * 0.12f + uBlush * 0.10f).coerceIn(0f, 0.56f),
                 fade = look.fade.coerceIn(0f, 0.16f),
+                sepia = look.sepia.coerceIn(0f, 0.60f),
                 grayscale = look.grayscale.coerceIn(0f, 1f),
                 oilPaint = look.oilPaint.coerceIn(0f, 1f),
-                vignette = look.vignette.coerceIn(0f, 0.50f),
-                sunFlare = look.sunFlare.coerceIn(0f, 0.40f),
+                vignette = look.vignette.coerceIn(0f, 0.45f),
+                sunFlare = look.sunFlare.coerceIn(0f, 0.42f),
             )
         }
     }
@@ -96,9 +147,12 @@ data class ActiveShaderParams(
 
 /**
  * Hardware-accelerated OpenGL ES 2.0 CameraX SurfaceProcessor delivering 60fps real-time:
- * - Liquify face-cut reshaping (V-line jaw slimming, cheek taper, big eyes, slim nose)
- * - Face-masked porcelain skin whitening & bilateral airbrush smoothing
- * - Live lip tint, cheek blush, eye sparkle, Orton glow & Snapchat color grading
+ * - Smooth interpolated filter transitions (zero harsh snap on preset change)
+ * - Face-aware liquify contour reshaping (natural V-line jaw, cheek contour, eye enhance, nose refine)
+ * - Frequency-separated texture-preserving bilateral skin smoothing (zero plastic look!)
+ * - Korean Glass Skin dewy specular cheekbone sheen & adaptive face-aware exposure
+ * - Targeted under-eye dark-circle shadow reduction
+ * - Natural rosy lip tint, custom cheek blush, eye catchlight sparkle, HD clarity & cinematic LUTs
  */
 class BeautyGlSurfaceProcessor(
     private val onGlFailure: (Throwable) -> Unit = {},
@@ -115,7 +169,8 @@ class BeautyGlSurfaceProcessor(
     private val released = AtomicBoolean(false)
 
     @Volatile
-    private var shaderParams: ActiveShaderParams = ActiveShaderParams()
+    private var targetShaderParams: ActiveShaderParams = ActiveShaderParams()
+    private var renderedParams: ActiveShaderParams? = null
 
     @Volatile
     private var faceData: NormalizedFaceData = NormalizedFaceData()
@@ -137,24 +192,28 @@ class BeautyGlSurfaceProcessor(
     private var uTexelSizeLoc = -1
     private var uAspectLoc = -1
 
-    // Beauty & Filter uniforms
+    // AI Beauty & Filter uniforms
     private var uSmoothLoc = -1
     private var uWhitenLoc = -1
+    private var uDewySheenLoc = -1
     private var uFaceSlimLoc = -1
     private var uEyeEnlargeLoc = -1
     private var uNoseSlimLoc = -1
     private var uLipTintLoc = -1
     private var uLipColorLoc = -1
     private var uBlushLoc = -1
+    private var uBlushColorLoc = -1
     private var uGlowLoc = -1
     private var uBrightnessLoc = -1
     private var uShadowLiftLoc = -1
+    private var uClarityLoc = -1
     private var uContrastLoc = -1
     private var uWarmthLoc = -1
     private var uTintLoc = -1
     private var uVibranceLoc = -1
     private var uSkinRosyLoc = -1
     private var uFadeLoc = -1
+    private var uSepiaLoc = -1
     private var uGrayscaleLoc = -1
     private var uOilPaintLoc = -1
     private var uVignetteLoc = -1
@@ -174,6 +233,7 @@ class BeautyGlSurfaceProcessor(
     private var uLeftJawLoc = -1
     private var uRightJawLoc = -1
     private var uChinLoc = -1
+    private var uForeheadLoc = -1
 
     private val vertexBuffer: FloatBuffer = ByteBuffer
         .allocateDirect(QUAD_VERTICES.size * 4)
@@ -200,7 +260,7 @@ class BeautyGlSurfaceProcessor(
     private val finalTexMatrix = FloatArray(16)
 
     fun updateParams(filter: CameraFilter, beauty: BeautySettings) {
-        shaderParams = ActiveShaderParams.from(filter, beauty)
+        targetShaderParams = ActiveShaderParams.from(filter, beauty)
     }
 
     fun updateFaceData(face: NormalizedFaceData) {
@@ -333,7 +393,11 @@ class BeautyGlSurfaceProcessor(
             GLES20.glUniform1i(uTextureLoc, 0)
             GLES20.glUniformMatrix4fv(uTexMatrixLoc, 1, false, finalTexMatrix, 0)
 
-            val p = shaderParams
+            // Smooth ~160ms GPU interpolation when switching filters or dragging beauty sliders
+            val target = targetShaderParams
+            val current = renderedParams?.lerpToward(target, 0.28f) ?: target
+            renderedParams = current
+            val p = current
             val f = faceData
 
             GLES20.glUniform2f(uTexelSizeLoc, 1f / inputWidth.toFloat(), 1f / inputHeight.toFloat())
@@ -341,21 +405,25 @@ class BeautyGlSurfaceProcessor(
 
             GLES20.glUniform1f(uSmoothLoc, p.smooth)
             GLES20.glUniform1f(uWhitenLoc, p.whiten)
+            GLES20.glUniform1f(uDewySheenLoc, p.dewySheen)
             GLES20.glUniform1f(uFaceSlimLoc, p.faceSlim)
             GLES20.glUniform1f(uEyeEnlargeLoc, p.eyeEnlarge)
             GLES20.glUniform1f(uNoseSlimLoc, p.noseSlim)
             GLES20.glUniform1f(uLipTintLoc, p.lipTint)
             GLES20.glUniform3f(uLipColorLoc, p.lipR, p.lipG, p.lipB)
             GLES20.glUniform1f(uBlushLoc, p.blush)
+            GLES20.glUniform3f(uBlushColorLoc, p.blushR, p.blushG, p.blushB)
             GLES20.glUniform1f(uGlowLoc, p.glow)
             GLES20.glUniform1f(uBrightnessLoc, p.brightness)
             GLES20.glUniform1f(uShadowLiftLoc, p.shadowLift)
+            GLES20.glUniform1f(uClarityLoc, p.clarity)
             GLES20.glUniform1f(uContrastLoc, p.contrast)
             GLES20.glUniform1f(uWarmthLoc, p.warmth)
             GLES20.glUniform1f(uTintLoc, p.tint)
             GLES20.glUniform1f(uVibranceLoc, p.vibrance)
             GLES20.glUniform1f(uSkinRosyLoc, p.skinRosy)
             GLES20.glUniform1f(uFadeLoc, p.fade)
+            GLES20.glUniform1f(uSepiaLoc, p.sepia)
             GLES20.glUniform1f(uGrayscaleLoc, p.grayscale)
             GLES20.glUniform1f(uOilPaintLoc, p.oilPaint)
             GLES20.glUniform1f(uVignetteLoc, p.vignette)
@@ -375,6 +443,7 @@ class BeautyGlSurfaceProcessor(
             GLES20.glUniform2f(uLeftJawLoc, f.leftJawX, 1f - f.leftJawY)
             GLES20.glUniform2f(uRightJawLoc, f.rightJawX, 1f - f.rightJawY)
             GLES20.glUniform2f(uChinLoc, f.chinX, 1f - f.chinY)
+            GLES20.glUniform2f(uForeheadLoc, f.foreheadX, 1f - f.foreheadY)
 
             GLES20.glEnableVertexAttribArray(aPositionLoc)
             GLES20.glVertexAttribPointer(aPositionLoc, 2, GLES20.GL_FLOAT, false, 0, vertexBuffer)
@@ -454,21 +523,25 @@ class BeautyGlSurfaceProcessor(
 
         uSmoothLoc = GLES20.glGetUniformLocation(programId, "uSmooth")
         uWhitenLoc = GLES20.glGetUniformLocation(programId, "uWhiten")
+        uDewySheenLoc = GLES20.glGetUniformLocation(programId, "uDewySheen")
         uFaceSlimLoc = GLES20.glGetUniformLocation(programId, "uFaceSlim")
         uEyeEnlargeLoc = GLES20.glGetUniformLocation(programId, "uEyeEnlarge")
         uNoseSlimLoc = GLES20.glGetUniformLocation(programId, "uNoseSlim")
         uLipTintLoc = GLES20.glGetUniformLocation(programId, "uLipTint")
         uLipColorLoc = GLES20.glGetUniformLocation(programId, "uLipColor")
         uBlushLoc = GLES20.glGetUniformLocation(programId, "uBlush")
+        uBlushColorLoc = GLES20.glGetUniformLocation(programId, "uBlushColor")
         uGlowLoc = GLES20.glGetUniformLocation(programId, "uGlow")
         uBrightnessLoc = GLES20.glGetUniformLocation(programId, "uBrightness")
         uShadowLiftLoc = GLES20.glGetUniformLocation(programId, "uShadowLift")
+        uClarityLoc = GLES20.glGetUniformLocation(programId, "uClarity")
         uContrastLoc = GLES20.glGetUniformLocation(programId, "uContrast")
         uWarmthLoc = GLES20.glGetUniformLocation(programId, "uWarmth")
         uTintLoc = GLES20.glGetUniformLocation(programId, "uTint")
         uVibranceLoc = GLES20.glGetUniformLocation(programId, "uVibrance")
         uSkinRosyLoc = GLES20.glGetUniformLocation(programId, "uSkinRosy")
         uFadeLoc = GLES20.glGetUniformLocation(programId, "uFade")
+        uSepiaLoc = GLES20.glGetUniformLocation(programId, "uSepia")
         uGrayscaleLoc = GLES20.glGetUniformLocation(programId, "uGrayscale")
         uOilPaintLoc = GLES20.glGetUniformLocation(programId, "uOilPaint")
         uVignetteLoc = GLES20.glGetUniformLocation(programId, "uVignette")
@@ -487,6 +560,7 @@ class BeautyGlSurfaceProcessor(
         uLeftJawLoc = GLES20.glGetUniformLocation(programId, "uLeftJaw")
         uRightJawLoc = GLES20.glGetUniformLocation(programId, "uRightJaw")
         uChinLoc = GLES20.glGetUniformLocation(programId, "uChin")
+        uForeheadLoc = GLES20.glGetUniformLocation(programId, "uForehead")
 
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
@@ -627,12 +701,13 @@ class BeautyGlSurfaceProcessor(
         """
 
         /**
-         * Snapchat / BeautyCam real-time GPU Face-Transformation Shader:
-         * 1. Live Liquify Mesh Warping: V-line jaw slimming, cheek taper, big eyes, slim nose
-         * 2. Face-masked Porcelain Skin Whitening (gamma lift preserving dark lashes/hair)
-         * 3. 12-tap edge-preserving Bilateral Airbrush Skin Smoothing
-         * 4. Real-time Lip Tint / Lipstick, Cheek Blush & Eye Catchlight Sparkle
-         * 5. Orton Dreamy Glow, Warmth, Vibrance, Leica B&W & Sunlight Flare
+         * Pro Snapchat / Korean Glass Skin Real-Time GPU Beauty Shader:
+         * 1. Face-aware Liquify Contour Reshaping (natural V-line jaw, cheek contour, eye enhance, slim nose)
+         * 2. Frequency-Separated 12-tap Bilateral Skin Smoothing (eliminates blemishes while preserving real skin texture)
+         * 3. Adaptive Face-Aware Exposure & Targeted Under-Eye Shadow Reduction
+         * 4. Korean Glass Skin Dewy Specular Sheen on upper cheekbones, nose bridge & forehead
+         * 5. Natural Lip Tint (teeth-protected), Custom Cheek Blush, Eye Catchlight & HD Clarity
+         * 6. Painterly Oil Paint, Vintage Sepia, Cinematic LUT, Leica B&W, Orton Glow & Sunlight Flare
          */
         private const val FRAGMENT_SHADER = """
             #extension GL_OES_EGL_image_external : require
@@ -645,21 +720,25 @@ class BeautyGlSurfaceProcessor(
 
             uniform float uSmooth;
             uniform float uWhiten;
+            uniform float uDewySheen;
             uniform float uFaceSlim;
             uniform float uEyeEnlarge;
             uniform float uNoseSlim;
             uniform float uLipTint;
             uniform vec3 uLipColor;
             uniform float uBlush;
+            uniform vec3 uBlushColor;
             uniform float uGlow;
             uniform float uBrightness;
             uniform float uShadowLift;
+            uniform float uClarity;
             uniform float uContrast;
             uniform float uWarmth;
             uniform float uTint;
             uniform float uVibrance;
             uniform float uSkinRosy;
             uniform float uFade;
+            uniform float uSepia;
             uniform float uGrayscale;
             uniform float uOilPaint;
             uniform float uVignette;
@@ -678,21 +757,19 @@ class BeautyGlSurfaceProcessor(
             uniform vec2 uLeftJaw;
             uniform vec2 uRightJaw;
             uniform vec2 uChin;
+            uniform vec2 uForehead;
 
             varying vec2 vScreenUv;
 
-            // Smooth directional liquify push (pulls 'from' visually toward 'to')
             vec2 liquifyPush(vec2 uv, vec2 fromPt, vec2 toPt, float radius, float strength, vec2 asp) {
                 vec2 diff = (uv - fromPt) * asp;
                 float dist = length(diff);
                 if (dist >= radius || radius <= 0.001) return uv;
                 float t = 1.0 - dist / radius;
                 float weight = t * t * (3.0 - 2.0 * t) * strength;
-                vec2 delta = (toPt - fromPt) * weight;
-                return uv - delta;
+                return uv - (toPt - fromPt) * weight;
             }
 
-            // Smooth radial magnification (enlarges eyes cleanly)
             vec2 enlargeCircle(vec2 uv, vec2 center, float radius, float strength, vec2 asp) {
                 vec2 diff = (uv - center) * asp;
                 float dist = length(diff);
@@ -716,71 +793,62 @@ class BeautyGlSurfaceProcessor(
                 vec2 asp = vec2(uAspect, 1.0);
                 vec2 uv = vScreenUv;
 
-                // 1. REAL-TIME FACE-CUT LIQUIFY RESHAPING (V-Line Jaw + Big Eyes + Slim Nose)
+                // 1. NATURAL FACE-AWARE LIQUIFY CONTOUR RESHAPING
                 if (uHasFace > 0.5) {
                     float fw = uFaceSize.x * uAspect;
-                    // V-Line jaw & cheek sculpting
                     if (uFaceSlim > 0.01) {
                         float jawRadius = fw * 0.58;
-                        float jawStrength = uFaceSlim * 0.28;
-                        vec2 leftTarget = vec2(uFaceCenter.x, uLeftJaw.y * 0.60 + uChin.y * 0.40);
-                        vec2 rightTarget = vec2(uFaceCenter.x, uRightJaw.y * 0.60 + uChin.y * 0.40);
+                        float jawStrength = uFaceSlim * 0.25;
+                        vec2 leftTarget = vec2(uFaceCenter.x, uLeftJaw.y * 0.62 + uChin.y * 0.38);
+                        vec2 rightTarget = vec2(uFaceCenter.x, uRightJaw.y * 0.62 + uChin.y * 0.38);
                         uv = liquifyPush(uv, uLeftJaw, leftTarget, jawRadius, jawStrength, asp);
                         uv = liquifyPush(uv, uRightJaw, rightTarget, jawRadius, jawStrength, asp);
 
-                        // Subtle cheekbone taper for sleek model face card
                         float cheekRadius = fw * 0.48;
-                        float cheekStrength = uFaceSlim * 0.15;
+                        float cheekStrength = uFaceSlim * 0.13;
                         uv = liquifyPush(uv, uLeftCheek, vec2(uNoseTip.x, uLeftCheek.y), cheekRadius, cheekStrength, asp);
                         uv = liquifyPush(uv, uRightCheek, vec2(uNoseTip.x, uRightCheek.y), cheekRadius, cheekStrength, asp);
 
-                        // Gentle chin lift for sharper V-line
-                        vec2 chinTarget = vec2(uChin.x, uChin.y + uFaceSize.y * 0.06);
-                        uv = liquifyPush(uv, uChin, chinTarget, fw * 0.36, uFaceSlim * 0.14, asp);
+                        vec2 chinTarget = vec2(uChin.x, uChin.y + uFaceSize.y * 0.05);
+                        uv = liquifyPush(uv, uChin, chinTarget, fw * 0.35, uFaceSlim * 0.12, asp);
                     }
 
-                    // Big sparkling eyes
                     if (uEyeEnlarge > 0.01) {
-                        float eyeRadius = fw * 0.21;
-                        float eyeStrength = uEyeEnlarge * 0.34;
+                        float eyeRadius = fw * 0.20;
+                        float eyeStrength = uEyeEnlarge * 0.28;
                         uv = enlargeCircle(uv, uLeftEye, eyeRadius, eyeStrength, asp);
                         uv = enlargeCircle(uv, uRightEye, eyeRadius, eyeStrength, asp);
                     }
 
-                    // Slim refined nose
                     if (uNoseSlim > 0.01) {
-                        float noseRadius = fw * 0.20;
-                        float noseStrength = uNoseSlim * 0.22;
-                        vec2 leftWing = uNoseTip + vec2(-uFaceSize.x * 0.11, 0.0);
-                        vec2 rightWing = uNoseTip + vec2(uFaceSize.x * 0.11, 0.0);
+                        float noseRadius = fw * 0.19;
+                        float noseStrength = uNoseSlim * 0.18;
+                        vec2 leftWing = uNoseTip + vec2(-uFaceSize.x * 0.105, 0.0);
+                        vec2 rightWing = uNoseTip + vec2(uFaceSize.x * 0.105, 0.0);
                         uv = liquifyPush(uv, leftWing, uNoseTip, noseRadius, noseStrength, asp);
                         uv = liquifyPush(uv, rightWing, uNoseTip, noseRadius, noseStrength, asp);
                     }
                 }
 
-                // Transform warped screen UV directly into exact CameraX OES texture space
                 vec2 texCoord = (uTexMatrix * vec4(clamp(uv, 0.0, 1.0), 0.0, 1.0)).xy;
                 vec3 center = texture2D(uTexture, texCoord).rgb;
 
-                // Soft face oval mask (concentrates porcelain whitening & smoothing right on the face!)
                 float faceMask = 0.0;
                 if (uHasFace > 0.5) {
-                    vec2 fd = (vScreenUv - uFaceCenter) / max(uFaceSize * vec2(0.68, 0.74), vec2(0.04));
-                    float fdLen = length(fd);
-                    faceMask = 1.0 - smoothstep(0.62, 1.18, fdLen);
+                    vec2 fd = (vScreenUv - uFaceCenter) / max(uFaceSize * vec2(0.66, 0.74), vec2(0.04));
+                    faceMask = 1.0 - smoothstep(0.60, 1.18, length(fd));
                 }
 
                 float skin = skinProbability(center);
-                // Inside face oval, boost skin mask gently so even shadowy/indoor skin gets silky smooth & fair
-                float effectiveSkin = clamp(max(skin, skin * 0.55 + faceMask * 0.55), 0.0, 1.0);
+                float effectiveSkin = clamp(max(skin, skin * 0.58 + faceMask * 0.50), 0.0, 1.0);
 
                 vec3 col = center;
                 vec3 softBlur = center;
 
-                // 2. 12-TAP EDGE-PRESERVING BILATERAL AIRBRUSH SMOOTHING + ORTON GLOW BASE
-                if (uSmooth > 0.01 || uGlow > 0.01) {
-                    vec2 step1 = uTexelSize * 2.4;
-                    vec2 step2 = uTexelSize * 5.2;
+                // 2. FREQUENCY-SEPARATED EDGE-PRESERVING SKIN SMOOTHING (PRESERVES NATURAL TEXTURE!)
+                if (uSmooth > 0.01 || uGlow > 0.01 || uClarity > 0.01) {
+                    vec2 step1 = uTexelSize * 2.2;
+                    vec2 step2 = uTexelSize * 4.8;
 
                     vec3 s0  = texture2D(uTexture, texCoord + vec2( step1.x,  step1.y)).rgb;
                     vec3 s1  = texture2D(uTexture, texCoord + vec2(-step1.x,  step1.y)).rgb;
@@ -797,9 +865,10 @@ class BeautyGlSurfaceProcessor(
                     vec3 s10 = texture2D(uTexture, texCoord + vec2( step2.x * 0.72, -step2.y * 0.72)).rgb;
                     vec3 s11 = texture2D(uTexture, texCoord + vec2(-step2.x * 0.72, -step2.y * 0.72)).rgb;
 
-                    float invSigma = 20.0;
-                    vec3 bSum = center * 1.15;
-                    float wSum = 1.15;
+                    // Stricter edge-preserving sigma keeps eyebrows, lashes, nostrils & hair razor crisp
+                    float invSigma = 28.0;
+                    vec3 bSum = center * 1.20;
+                    float wSum = 1.20;
 
                     vec3 d; float w;
                     d = s0 - center;  w = exp(-dot(d, d) * invSigma); bSum += s0 * w;  wSum += w;
@@ -807,30 +876,42 @@ class BeautyGlSurfaceProcessor(
                     d = s2 - center;  w = exp(-dot(d, d) * invSigma); bSum += s2 * w;  wSum += w;
                     d = s3 - center;  w = exp(-dot(d, d) * invSigma); bSum += s3 * w;  wSum += w;
 
-                    d = s4 - center;  w = exp(-dot(d, d) * invSigma) * 0.90; bSum += s4 * w;  wSum += w;
-                    d = s5 - center;  w = exp(-dot(d, d) * invSigma) * 0.90; bSum += s5 * w;  wSum += w;
-                    d = s6 - center;  w = exp(-dot(d, d) * invSigma) * 0.90; bSum += s6 * w;  wSum += w;
-                    d = s7 - center;  w = exp(-dot(d, d) * invSigma) * 0.90; bSum += s7 * w;  wSum += w;
+                    d = s4 - center;  w = exp(-dot(d, d) * invSigma) * 0.88; bSum += s4 * w;  wSum += w;
+                    d = s5 - center;  w = exp(-dot(d, d) * invSigma) * 0.88; bSum += s5 * w;  wSum += w;
+                    d = s6 - center;  w = exp(-dot(d, d) * invSigma) * 0.88; bSum += s6 * w;  wSum += w;
+                    d = s7 - center;  w = exp(-dot(d, d) * invSigma) * 0.88; bSum += s7 * w;  wSum += w;
 
-                    d = s8 - center;  w = exp(-dot(d, d) * invSigma) * 0.78; bSum += s8 * w;  wSum += w;
-                    d = s9 - center;  w = exp(-dot(d, d) * invSigma) * 0.78; bSum += s9 * w;  wSum += w;
-                    d = s10 - center; w = exp(-dot(d, d) * invSigma) * 0.78; bSum += s10 * w; wSum += w;
-                    d = s11 - center; w = exp(-dot(d, d) * invSigma) * 0.78; bSum += s11 * w; wSum += w;
+                    d = s8 - center;  w = exp(-dot(d, d) * invSigma) * 0.75; bSum += s8 * w;  wSum += w;
+                    d = s9 - center;  w = exp(-dot(d, d) * invSigma) * 0.75; bSum += s9 * w;  wSum += w;
+                    d = s10 - center; w = exp(-dot(d, d) * invSigma) * 0.75; bSum += s10 * w; wSum += w;
+                    d = s11 - center; w = exp(-dot(d, d) * invSigma) * 0.75; bSum += s11 * w; wSum += w;
 
                     vec3 bilateral = bSum / wSum;
                     softBlur = (center + s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7 + s8 + s9 + s10 + s11) / 13.0;
 
-                    // Strong BeautyCam airbrush smoothness on skin, preserving dark lashes & brows
-                    float smoothMix = clamp(uSmooth * (0.28 + 0.72 * effectiveSkin), 0.0, 0.95);
-                    col = mix(center, bilateral, smoothMix);
+                    if (uSmooth > 0.01) {
+                        float smoothMix = clamp(uSmooth * (0.20 + 0.72 * effectiveSkin), 0.0, 0.86);
+                        col = mix(center, bilateral, smoothMix);
 
-                    // Crisp detail pop on eyes, eyelashes & hair
-                    vec3 detail = center - softBlur;
-                    float crispAmt = (1.0 - effectiveSkin) * uSmooth * 0.22;
-                    col = clamp(col + detail * crispAmt, 0.0, 1.0);
+                        // Re-inject subtle micro-texture high-pass so skin stays natural, never waxy/plastic
+                        vec3 microTexture = clamp(center - bilateral, vec3(-0.028), vec3(0.028));
+                        col = clamp(col + microTexture * (0.26 * effectiveSkin * smoothMix), 0.0, 1.0);
+
+                        // Preserve & crispen non-skin details (eyes, eyelashes, hair, jewelry)
+                        vec3 detail = center - softBlur;
+                        float crispAmt = (1.0 - effectiveSkin) * uSmooth * 0.24;
+                        col = clamp(col + detail * crispAmt, 0.0, 1.0);
+                    }
+
+                    // HD Portrait & Natural HDR clarity micro-contrast
+                    if (uClarity > 0.01) {
+                        vec3 highFreq = center - softBlur;
+                        float clarityGuard = 0.28 + 0.72 * (1.0 - effectiveSkin);
+                        col = clamp(col + highFreq * uClarity * clarityGuard * 0.85, 0.0, 1.0);
+                    }
                 }
 
-                // 2B. PAINTERLY KUWAHARA OIL PAINT CANVAS FILTER (for Oil Paint Lens)
+                // 2B. PAINTERLY KUWAHARA OIL PAINT CANVAS FILTER (when Oil Paint lens is active)
                 if (uOilPaint > 0.01) {
                     vec2 oStep = uTexelSize * 3.8;
                     vec3 m0 = vec3(0.0); vec3 sq0 = vec3(0.0);
@@ -866,7 +947,6 @@ class BeautyGlSurfaceProcessor(
                     if (v2 < minV) { minV = v2; oilCol = m2; }
                     if (v3 < minV) { oilCol = m3; }
 
-                    // Subtle painterly pigment quantization + canvas weave texture
                     vec3 poster = floor(oilCol * 11.0 + 0.5) / 11.0;
                     oilCol = mix(oilCol, poster, 0.34);
                     float weave = (sin(vScreenUv.x * 460.0) * sin(vScreenUv.y * 460.0)) * 0.018;
@@ -874,94 +954,131 @@ class BeautyGlSurfaceProcessor(
                     col = mix(col, oilCol, uOilPaint);
                 }
 
-                // 3. PORCELAIN SKIN WHITENING & FAIRNESS (Gamma + Ivory Lift — keeps eyes/hair jet dark!)
+                // 3. FACE-AWARE ADAPTIVE EXPOSURE & LUMINOUS SKIN CLARITY (KEEPS LASHES/HAIR DARK)
+                float lum0 = dot(col, vec3(0.299, 0.587, 0.114));
                 if (uWhiten > 0.01) {
-                    // Only lift skin & face midtones — dark eyelashes/eyebrows/hair stay sharp & dark
-                    float lum0 = dot(col, vec3(0.299, 0.587, 0.114));
-                    float nonHairMask = smoothstep(0.10, 0.28, lum0);
-                    float whitenMask = clamp(effectiveSkin * 0.85 + faceMask * 0.45, 0.0, 1.0) * nonHairMask;
-                    float wPower = 1.0 - uWhiten * 0.42 * whitenMask;
+                    float nonHairMask = smoothstep(0.11, 0.28, lum0);
+                    float whitenMask = clamp(effectiveSkin * 0.84 + faceMask * 0.42, 0.0, 1.0) * nonHairMask;
+                    float wPower = 1.0 - uWhiten * 0.36 * whitenMask;
                     vec3 fairCol = pow(max(col, vec3(0.0001)), vec3(wPower));
-                    // Neutralize warm-yellow/muddy indoor cast toward luminous rosy-ivory porcelain
-                    fairCol = clamp(fairCol + vec3(0.048, 0.036, 0.054) * uWhiten * whitenMask, 0.0, 1.0);
-                    // Slight desaturation of muddy orange skin cast for clean bright fair tone
+                    // Neutralize greenish/muddy indoor shadows gently without chalkiness
+                    fairCol = clamp(fairCol + vec3(0.036, 0.028, 0.040) * uWhiten * whitenMask, 0.0, 1.0);
                     float fairLum = dot(fairCol, vec3(0.299, 0.587, 0.114));
-                    fairCol = mix(fairCol, vec3(fairLum), uWhiten * 0.14 * whitenMask);
-                    col = mix(col, fairCol, clamp(whitenMask * 0.95, 0.0, 1.0));
+                    fairCol = mix(fairCol, vec3(fairLum), uWhiten * 0.09 * whitenMask);
+                    col = mix(col, fairCol, clamp(whitenMask * 0.92, 0.0, 1.0));
                 }
 
-                // 4. UNDER-EYE & DARK CIRCLE SHADOW LIFT
-                if (uShadowLift > 0.001) {
-                    vec3 liftCurve = col * (1.0 - col) * (1.0 - col) * 1.95;
-                    col = clamp(col + liftCurve * uShadowLift * (0.65 + 0.45 * effectiveSkin), 0.0, 1.0);
+                // Adaptive face-aware lighting correction (rescues backlit/dark faces, protects highlights)
+                if (uHasFace > 0.5 && (uBrightness > 0.005 || uShadowLift > 0.005)) {
+                    float curLum = dot(col, vec3(0.299, 0.587, 0.114));
+                    float adaptiveFill = (1.0 - curLum) * (1.0 - curLum) * faceMask;
+                    float fillAmt = clamp(uBrightness * 0.70 + uShadowLift * 0.35, 0.0, 0.32);
+                    col = clamp(col + vec3(1.02, 1.00, 0.98) * adaptiveFill * fillAmt, 0.0, 1.0);
                 }
 
-                // 5. SOFT EXPOSURE BRIGHTENING + ROSY SKIN TONE
+                // 4. TARGETED UNDER-EYE DARK CIRCLE & SHADOW REDUCTION
+                if (uShadowLift > 0.005) {
+                    // Global gentle shadow lift
+                    vec3 liftCurve = col * (1.0 - col) * (1.0 - col) * 1.65;
+                    col = clamp(col + liftCurve * uShadowLift * (0.55 + 0.45 * effectiveSkin), 0.0, 1.0);
+
+                    // Dedicated crescent mask directly beneath left & right eyes (GL bottom-left UV!)
+                    if (uHasFace > 0.5) {
+                        float fw = uFaceSize.x * uAspect;
+                        vec2 underL = uLeftEye + vec2(0.0, -uFaceSize.y * 0.095);
+                        vec2 underR = uRightEye + vec2(0.0, -uFaceSize.y * 0.095);
+                        vec2 uScale = vec2(uAspect / max(fw * 0.22, 0.02), 1.0 / max(uFaceSize.y * 0.085, 0.015));
+                        float mL = 1.0 - smoothstep(0.0, 1.0, length((vScreenUv - underL) * uScale));
+                        float mR = 1.0 - smoothstep(0.0, 1.0, length((vScreenUv - underR) * uScale));
+                        float underEyeMask = clamp((mL * mL + mR * mR) * effectiveSkin, 0.0, 1.0);
+                        float darkWeight = 1.0 - smoothstep(0.35, 0.78, dot(col, vec3(0.299, 0.587, 0.114)));
+                        // Warm-peach concealer lift cancels cool bluish/purple dark circles naturally
+                        vec3 concealerLift = vec3(0.16, 0.135, 0.115) * uShadowLift * underEyeMask * (0.45 + 0.55 * darkWeight);
+                        col = clamp(col + concealerLift, 0.0, 1.0);
+                    }
+                }
+
+                // 5. SOFT EXPOSURE BRIGHTNESS + ROSY RADIANCE
                 if (abs(uBrightness) > 0.001) {
-                    float bf = uBrightness * (0.72 + 0.40 * effectiveSkin);
-                    col = clamp(col + bf * (1.0 - col * 0.35), 0.0, 1.0);
+                    float bf = uBrightness * (0.68 + 0.42 * effectiveSkin);
+                    col = clamp(col + bf * (1.0 - col * 0.42), 0.0, 1.0);
                 }
                 if (uSkinRosy > 0.001) {
-                    vec3 rosyLift = vec3(0.09, 0.022, 0.030) * uSkinRosy * effectiveSkin;
+                    vec3 rosyLift = vec3(0.075, 0.020, 0.028) * uSkinRosy * effectiveSkin;
                     col = clamp(col + rosyLift, 0.0, 1.0);
                 }
 
-                // 6. REAL-TIME FACE MAKEUP: LIP TINT + CHEEK BLUSH + EYE SPARKLE
+                // 6. KOREAN GLASS SKIN DEWY SHEEN + REAL-TIME MAKEUP (LIPS, BLUSH, EYE ENHANCE)
                 if (uHasFace > 0.5) {
                     float fw = uFaceSize.x * uAspect;
 
-                    // Lip Tint / Lipstick right on the lips
+                    // 6A. Korean Glass Skin Dewy Specular Hydration Glow (upper cheekbones, nose bridge, forehead)
+                    if (uDewySheen > 0.01) {
+                        vec2 highL = mix(uLeftCheek, uLeftEye, 0.34);
+                        vec2 highR = mix(uRightCheek, uRightEye, 0.34);
+                        vec2 noseBridge = mix(uNoseTip, (uLeftEye + uRightEye) * 0.5, 0.40);
+                        vec2 foreGlow = mix(uForehead, uFaceCenter, 0.32);
+
+                        float sheenR = fw * 0.22;
+                        float gL = 1.0 - smoothstep(0.0, sheenR, length((vScreenUv - highL) * asp));
+                        float gR = 1.0 - smoothstep(0.0, sheenR, length((vScreenUv - highR) * asp));
+                        float gN = 1.0 - smoothstep(0.0, fw * 0.11, length((vScreenUv - noseBridge) * asp));
+                        float gF = 1.0 - smoothstep(0.0, fw * 0.24, length((vScreenUv - foreGlow) * asp));
+
+                        float dewyMask = clamp((gL * gL + gR * gR) * 0.85 + gN * gN * 0.55 + gF * gF * 0.45, 0.0, 1.0);
+                        float specTone = smoothstep(0.28, 0.78, dot(col, vec3(0.299, 0.587, 0.114)));
+                        vec3 pearlHighlight = vec3(1.00, 0.96, 0.95) * (0.14 * uDewySheen * dewyMask * effectiveSkin * (0.45 + 0.55 * specTone));
+                        // Screen blend creates soft luminous glass-skin bounce without clipping
+                        col = 1.0 - (1.0 - col) * (1.0 - clamp(pearlHighlight, 0.0, 0.24));
+                    }
+
+                    // 6B. Natural Lip Tint (protects bright white teeth when smiling)
                     if (uLipTint > 0.01) {
                         vec2 lipDelta = (vScreenUv - uMouthCenter) / max(uMouthSize * vec2(0.54, 0.62), vec2(0.012));
                         float lipDist = length(lipDelta);
-                        float lipEllipse = 1.0 - smoothstep(0.52, 1.05, lipDist);
-                        // Protect bright white teeth when smiling!
+                        float lipEllipse = 1.0 - smoothstep(0.50, 1.04, lipDist);
                         float lipLum = dot(col, vec3(0.299, 0.587, 0.114));
                         float lipSat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
                         float notTeeth = 1.0 - smoothstep(0.68, 0.85, lipLum) * (1.0 - smoothstep(0.06, 0.18, lipSat));
-                        float lipMask = lipEllipse * notTeeth * uLipTint * 0.72;
-                        // Rich multiply + soft tint preserves natural lip crease texture
-                        vec3 tintedLip = mix(col * uLipColor * 1.45, uLipColor, 0.38);
-                        // Subtle glossy sheen on lower lip
-                        float gloss = smoothstep(0.65, 0.15, lipDist) * 0.08 * uLipTint;
-                        col = clamp(mix(col, tintedLip + vec3(gloss), clamp(lipMask, 0.0, 0.78)), 0.0, 1.0);
+                        float lipMask = lipEllipse * notTeeth * uLipTint * 0.68;
+                        vec3 tintedLip = mix(col * uLipColor * 1.42, uLipColor, 0.34);
+                        float gloss = smoothstep(0.62, 0.15, lipDist) * (0.07 + 0.05 * uDewySheen) * uLipTint;
+                        col = clamp(mix(col, tintedLip + vec3(gloss), clamp(lipMask, 0.0, 0.75)), 0.0, 1.0);
                     }
 
-                    // Soft Peachy-Pink Cheek Blush
+                    // 6C. Gentle Custom-Tinted Cheek Blush
                     if (uBlush > 0.01) {
-                        float blushR = fw * 0.24;
+                        float blushR = fw * 0.25;
                         float dL = length((vScreenUv - uLeftCheek) * asp);
                         float dR = length((vScreenUv - uRightCheek) * asp);
                         float bL = 1.0 - smoothstep(0.0, blushR, dL);
                         float bR = 1.0 - smoothstep(0.0, blushR, dR);
-                        float blushMask = clamp((bL * bL + bR * bR) * uBlush * 0.38 * effectiveSkin, 0.0, 0.42);
-                        vec3 blushCol = vec3(1.0, 0.48, 0.60);
-                        col = mix(col, mix(col, blushCol, 0.45), blushMask);
+                        float blushMask = clamp((bL * bL + bR * bR) * uBlush * 0.36 * effectiveSkin, 0.0, 0.40);
+                        col = mix(col, mix(col, uBlushColor, 0.44), blushMask);
                     }
 
-                    // Eye Brightening & Sparkle
-                    if (uEyeEnlarge > 0.01 || uWhiten > 0.05) {
-                        float eyeSparkR = fw * 0.11;
+                    // 6D. Subtle Eye Enhancement (iris clarity, sclera brightening & catchlight)
+                    if (uEyeEnlarge > 0.01 || uDewySheen > 0.10) {
+                        float eyeSparkR = fw * 0.115;
                         float eL = 1.0 - smoothstep(0.0, eyeSparkR, length((vScreenUv - uLeftEye) * asp));
                         float eR = 1.0 - smoothstep(0.0, eyeSparkR, length((vScreenUv - uRightEye) * asp));
-                        float eyeMask = clamp(eL + eR, 0.0, 1.0);
-                        // Slight contrast & catchlight pop inside eyes
-                        vec3 crispEye = clamp((col - 0.45) * 1.18 + 0.47, 0.0, 1.0);
-                        col = mix(col, crispEye, eyeMask * 0.45);
+                        float eyeMask = clamp(eL + eR, 0.0, 1.0) * (0.25 + 0.45 * uEyeEnlarge);
+                        vec3 crispEye = clamp((col - 0.44) * 1.22 + 0.47, 0.0, 1.0);
+                        col = mix(col, crispEye, clamp(eyeMask, 0.0, 0.55));
                     }
                 }
 
-                // 7. DREAMY ORTON HIGHLIGHT BLOOM
+                // 7. SOFT PORTRAIT LIGHT / ORTON HIGHLIGHT GLOW
                 if (uGlow > 0.01) {
-                    vec3 bloom = max(softBlur - vec3(0.30), vec3(0.0)) * 1.40;
-                    col = 1.0 - (1.0 - col) * (1.0 - clamp(bloom * uGlow * 0.62, 0.0, 0.55));
+                    vec3 bloom = max(softBlur - vec3(0.32), vec3(0.0)) * 1.35;
+                    col = 1.0 - (1.0 - col) * (1.0 - clamp(bloom * uGlow * 0.55, 0.0, 0.48));
                 }
 
-                // 8. TEMPERATURE, ROSY TINT & SMART VIBRANCE
+                // 8. TEMPERATURE, ROSY TINT & SKIN-PROTECTING VIBRANCE
                 if (abs(uWarmth) > 0.001 || abs(uTint) > 0.001) {
-                    col.r += uWarmth * 0.13 + uTint * 0.075;
-                    col.g += uWarmth * 0.025 - uTint * 0.045;
-                    col.b -= uWarmth * 0.12 - uTint * 0.055;
+                    col.r += uWarmth * 0.12 + uTint * 0.07;
+                    col.g += uWarmth * 0.022 - uTint * 0.042;
+                    col.b -= uWarmth * 0.11 - uTint * 0.052;
                     col = clamp(col, 0.0, 1.0);
                 }
                 if (abs(uVibrance) > 0.001) {
@@ -969,33 +1086,41 @@ class BeautyGlSurfaceProcessor(
                     float maxC = max(col.r, max(col.g, col.b));
                     float minC = min(col.r, min(col.g, col.b));
                     float curSat = maxC - minC;
-                    float skinGuard = 1.0 - effectiveSkin * 0.60;
-                    float vibBoost = uVibrance * (1.0 - curSat * 0.75) * skinGuard;
+                    float skinGuard = 1.0 - effectiveSkin * 0.58;
+                    float vibBoost = uVibrance * (1.0 - curSat * 0.72) * skinGuard;
                     col = clamp(mix(vec3(lum), col, 1.0 + vibBoost), 0.0, 1.0);
                 }
 
-                // 9. PORTRAIT CONTRAST, CREAMY FADE & STUDIO B&W
+                // 9. PORTRAIT CONTRAST, CREAMY FADE, VINTAGE SEPIA & STUDIO B&W
                 if (abs(uContrast - 1.0) > 0.001) {
                     col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
                 }
                 if (uFade > 0.001) {
                     col = col * (1.0 - uFade) + vec3(uFade * 0.96, uFade * 0.94, uFade * 0.98);
                 }
+                if (uSepia > 0.01) {
+                    vec3 sep = vec3(
+                        dot(col, vec3(0.393, 0.769, 0.189)),
+                        dot(col, vec3(0.349, 0.686, 0.168)),
+                        dot(col, vec3(0.272, 0.534, 0.131))
+                    );
+                    col = mix(col, clamp(sep, 0.0, 1.0), uSepia);
+                }
                 if (uGrayscale > 0.01) {
                     float mono = dot(col, vec3(0.36, 0.52, 0.12));
                     col = mix(col, vec3(mono), uGrayscale);
                 }
 
-                // 10. SUNLIGHT FLARE & PORTRAIT VIGNETTE
+                // 10. GOLDEN SUNLIGHT FLARE & PORTRAIT VIGNETTE
                 if (uSunFlare > 0.01) {
                     float dSun = distance(vScreenUv, vec2(0.16, 0.86));
                     float flare = smoothstep(0.88, 0.0, dSun) * uSunFlare;
-                    vec3 sunColor = vec3(1.0, 0.84, 0.60) * flare * 0.65;
-                    col = 1.0 - (1.0 - col) * (1.0 - clamp(sunColor, 0.0, 0.45));
+                    vec3 sunColor = vec3(1.0, 0.84, 0.60) * flare * 0.62;
+                    col = 1.0 - (1.0 - col) * (1.0 - clamp(sunColor, 0.0, 0.42));
                 }
                 if (uVignette > 0.01) {
                     float dist = distance(vScreenUv, vec2(0.5, 0.5));
-                    float vig = smoothstep(0.42, 0.96, dist) * uVignette;
+                    float vig = smoothstep(0.44, 0.96, dist) * uVignette;
                     col *= (1.0 - vig);
                 }
 

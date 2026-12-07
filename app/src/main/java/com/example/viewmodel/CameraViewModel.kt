@@ -42,9 +42,9 @@ data class GeoSnapUiState(
     val location: LocationData = LocationData(),
     val dateTime: LiveDateTime = LiveDateTime(),
     val stampConfig: StampConfig = StampConfig(),
-    val selectedFilter: CameraFilter = CameraFilter.PORCELAIN_DOLL,
+    val selectedFilter: CameraFilter = CameraFilter.KOREAN_GLASS,
     val beautySettings: BeautySettings = BeautySettings(),
-    val aspectRatio: AspectRatioMode = AspectRatioMode.RATIO_4_3,
+    val aspectRatio: AspectRatioMode = AspectRatioMode.RATIO_16_9,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
     val isFrontCamera: Boolean = false,
@@ -183,33 +183,40 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { settingsRepository.updateBeautySettings(preset.settings) }
     }
 
-    fun updateBeautySmoothness(value: Float) {
-        val current = uiState.value.beautySettings
-        val next = current.copy(enabled = true, smoothness = value.coerceIn(0f, 1f))
-        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    fun updateBeautySmoothness(value: Float) = updateBeauty {
+        copy(enabled = true, smoothness = value.coerceIn(0f, 1f))
     }
 
-    fun updateBeautyFairness(value: Float) {
-        val current = uiState.value.beautySettings
-        val next = current.copy(enabled = true, fairness = value.coerceIn(0f, 1f))
-        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    fun updateBeautyGlow(value: Float) = updateBeauty {
+        copy(enabled = true, glow = value.coerceIn(0f, 1f))
     }
 
-    fun updateBeautyFaceSlim(value: Float) {
-        val current = uiState.value.beautySettings
-        val next = current.copy(enabled = true, faceSlim = value.coerceIn(0f, 1f))
-        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    fun updateBeautyBrightness(value: Float) = updateBeauty {
+        copy(enabled = true, brightness = value.coerceIn(0f, 1f))
     }
 
-    fun updateBeautyEyeEnlarge(value: Float) {
-        val current = uiState.value.beautySettings
-        val next = current.copy(enabled = true, eyeEnlarge = value.coerceIn(0f, 1f))
-        viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
+    fun updateBeautyShadowCorrection(value: Float) = updateBeauty {
+        copy(enabled = true, shadowCorrection = value.coerceIn(0f, 1f))
     }
 
-    fun updateBeautyLipTint(value: Float) {
-        val current = uiState.value.beautySettings
-        val next = current.copy(enabled = true, lipTint = value.coerceIn(0f, 1f))
+    fun updateBeautyLipTint(value: Float) = updateBeauty {
+        copy(enabled = true, lipTint = value.coerceIn(0f, 1f))
+    }
+
+    fun updateBeautyBlush(value: Float) = updateBeauty {
+        copy(enabled = true, blush = value.coerceIn(0f, 1f))
+    }
+
+    fun updateBeautyEyeEnhance(value: Float) = updateBeauty {
+        copy(enabled = true, eyeEnhance = value.coerceIn(0f, 1f))
+    }
+
+    fun updateBeautyFaceReshape(value: Float) = updateBeauty {
+        copy(enabled = true, faceReshape = value.coerceIn(0f, 1f))
+    }
+
+    private fun updateBeauty(transform: BeautySettings.() -> BeautySettings) {
+        val next = uiState.value.beautySettings.transform()
         viewModelScope.launch { settingsRepository.updateBeautySettings(next) }
     }
 

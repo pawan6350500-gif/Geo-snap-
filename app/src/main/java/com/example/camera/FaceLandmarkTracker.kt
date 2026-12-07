@@ -29,6 +29,7 @@ class FaceLandmarkTracker(
     private val isFrontCameraProvider: () -> Boolean,
     private val viewportSizeProvider: () -> Pair<Int, Int>,
     private val onFaceUpdated: (NormalizedFaceData) -> Unit,
+    private val onThumbnailFrame: ((Bitmap) -> Unit)? = null,
 ) : ImageAnalysis.Analyzer {
 
     private val detector: FaceDetector = FaceDetection.getClient(
@@ -40,8 +41,11 @@ class FaceLandmarkTracker(
     )
 
     private val closed = AtomicBoolean(false)
+    private val isProcessingFrame = AtomicBoolean(false)
     private var smoothedFace: NormalizedFaceData? = null
     private var lastFaceSeenMs: Long = 0L
+    private var lastThumbMs: Long = 0L
+    private val thumbBuffer = IntArray(THUMB_SIZE * THUMB_SIZE)
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
@@ -49,8 +53,13 @@ class FaceLandmarkTracker(
             imageProxy.close()
             return
         }
+        if (!isProcessingFrame.compareAndSet(false, true)) {
+            imageProxy.close()
+            return
+        }
         val mediaImage = imageProxy.image
         if (mediaImage == null) {
+            isProcessingFrame.set(false)
             imageProxy.close()
             return
         }
@@ -60,6 +69,16 @@ class FaceLandmarkTracker(
         val rotatedH = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
         val (viewW, viewH) = viewportSizeProvider()
         val isFront = isFrontCameraProvider()
+
+        // Extract lightweight 64x64 live camera thumbnail (~2 fps) for filter carousel previews
+        val thumbCb = onThumbnailFrame
+        val nowMs = System.currentTimeMillis()
+        if (thumbCb != null && nowMs - lastThumbMs >= THUMB_INTERVAL_MS) {
+            lastThumbMs = nowMs
+            extractLiveThumbnail(imageProxy, rotation, isFront)?.let { thumb ->
+                thumbCb(thumb)
+            }
+        }
 
         val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
         detector.process(inputImage)
@@ -88,8 +107,72 @@ class FaceLandmarkTracker(
                 }
             }
             .addOnCompleteListener {
+                isProcessingFrame.set(false)
                 imageProxy.close()
             }
+    }
+
+    /**
+     * Sub-millisecond center-cropped 64x64 RGB thumbnail extracted directly from YUV_420_888 planes
+     * into a reused IntArray buffer (zero full-frame conversion, zero GC spikes).
+     */
+    private fun extractLiveThumbnail(
+        imageProxy: ImageProxy,
+        rotationDegrees: Int,
+        mirrorX: Boolean,
+    ): Bitmap? {
+        return runCatching {
+            val planes = imageProxy.planes
+            if (planes.size < 3) return null
+            val srcW = imageProxy.width
+            val srcH = imageProxy.height
+            if (srcW < 8 || srcH < 8) return null
+
+            val yBuf = planes[0].buffer
+            val uBuf = planes[1].buffer
+            val vBuf = planes[2].buffer
+            val yRowStride = planes[0].rowStride
+            val yPixStride = planes[0].pixelStride
+            val uvRowStride = planes[1].rowStride
+            val uvPixStride = planes[1].pixelStride
+
+            val cropSize = minOf(srcW, srcH)
+            val cropOffX = (srcW - cropSize) / 2
+            val cropOffY = (srcH - cropSize) / 2
+            val n = THUMB_SIZE
+
+            for (dy in 0 until n) {
+                val ny = dy.toFloat() / (n - 1)
+                for (dx in 0 until n) {
+                    val nx = if (mirrorX) 1f - dx.toFloat() / (n - 1) else dx.toFloat() / (n - 1)
+                    // Map upright destination (nx, ny) back to sensor coordinates
+                    val (sxNorm, syNorm) = when (rotationDegrees) {
+                        90 -> ny to (1f - nx)
+                        180 -> (1f - nx) to (1f - ny)
+                        270 -> (1f - ny) to nx
+                        else -> nx to ny
+                    }
+                    val sx = (cropOffX + (sxNorm * (cropSize - 1)).toInt()).coerceIn(0, srcW - 1)
+                    val sy = (cropOffY + (syNorm * (cropSize - 1)).toInt()).coerceIn(0, srcH - 1)
+
+                    val yIdx = sy * yRowStride + sx * yPixStride
+                    val uvIdx = (sy / 2) * uvRowStride + (sx / 2) * uvPixStride
+                    if (yIdx >= yBuf.limit() || uvIdx >= uBuf.limit() || uvIdx >= vBuf.limit()) continue
+
+                    val yVal = (yBuf.get(yIdx).toInt() and 0xFF)
+                    val uVal = (uBuf.get(uvIdx).toInt() and 0xFF) - 128
+                    val vVal = (vBuf.get(uvIdx).toInt() and 0xFF) - 128
+
+                    val r = (yVal + (1.370705f * vVal)).toInt().coerceIn(0, 255)
+                    val g = (yVal - (0.337633f * uVal) - (0.698001f * vVal)).toInt().coerceIn(0, 255)
+                    val b = (yVal + (1.732446f * uVal)).toInt().coerceIn(0, 255)
+
+                    thumbBuffer[dy * n + dx] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                }
+            }
+
+            Bitmap.createBitmap(thumbBuffer, n, n, Bitmap.Config.ARGB_8888)
+        }.getOrNull()
     }
 
     fun close() {
@@ -140,6 +223,8 @@ class FaceLandmarkTracker(
 
     companion object {
         private const val PHOTO_DETECT_MAX_EDGE = 480
+        private const val THUMB_SIZE = 64
+        private const val THUMB_INTERVAL_MS = 450L
 
         /**
          * Synchronously detects face contours on a captured, upright, already-mirrored photo bitmap
